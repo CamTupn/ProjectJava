@@ -48,10 +48,10 @@ public class MqttSubscriber implements MqttCallbackExtended {
     @Override
     public void connectComplete(boolean reconnect, String serverURI) {
         try {
-            String prefix = properties.getTopicPrefix() + "/+/";
+            String prefix = "scentstation/+/";
             client.subscribe(
                     new String[]{prefix + "status", prefix + "event"},
-                    new int[]{properties.getQos(), properties.getQos()});
+                    new int[]{1, 1});
             log.info("MQTT {} to {}; subscribed to device status and events",
                     reconnect ? "reconnected" : "connected", serverURI);
         } catch (MqttException e) {
@@ -66,7 +66,7 @@ public class MqttSubscriber implements MqttCallbackExtended {
 
     @Override
     public void messageArrived(String topic, MqttMessage message) {
-        router.route(topic, message.getPayload());
+        if (!message.isRetained()) router.route(topic, message.getPayload());
     }
 
     @Override

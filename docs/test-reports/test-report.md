@@ -808,3 +808,204 @@ Các chức năng đã được kiểm chứng:
 - Tenant Isolation.
 
 Frontend integration và kiểm thử end-to-end toàn hệ thống sẽ được thực hiện trong giai đoạn tiếp theo.
+
+## TASK-022 — MQTT Device Communication — Test Report
+
+- Sprint: Sprint 5
+- Test date: 2026-11-30
+- Branch: feature/sprint5-backend-integration
+- Module: MQTT Device Communication
+- Verification status: PASSED
+
+### Automated Testing
+
+| Test suite | Tests | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| DatabaseIntegrationTest | 4 | 4 | 0 | 0 | 0 |
+| MqttGatewayIntegrationTest | 1 | 1 | 0 | 0 | 0 |
+| Final backend regression | 437 | 437 | 0 | 0 | 0 |
+
+The individual test results are included in the final regression total and must not be counted twice.
+
+Final Maven execution:
+
+```text
+Tests run: 437, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 58.679 s
+Finished at: 2026-11-30T03:31:15+07:00
+```
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+### Live MQTT Verification
+
+| Test ID | Scenario | Actual result | Status |
+|---|---|---|---|
+| MQTT-01 | Broker startup | Mosquitto started successfully | PASS |
+| MQTT-02 | Backend authentication | Backend connection accepted | PASS |
+| MQTT-03 | Device authentication | Device connection accepted | PASS |
+| MQTT-04 | Invalid credentials | Connection rejected | PASS |
+| MQTT-05 | Anonymous connection | Connection rejected | PASS |
+| MQTT-06 | Cross-device publishing | Publishing rejected by ACL | PASS |
+| MQTT-07 | Spring Boot MQTT connection | Connected and subscribed | PASS |
+| MQTT-08 | HEARTBEAT | Heartbeat event published | PASS |
+| MQTT-09 | TELEMETRY | Telemetry event published | PASS |
+| MQTT-10 | DISPENSE_ACK | DeviceAck event published | PASS |
+| MQTT-11 | DISPENSE_RESULT | DeviceResult event published | PASS |
+| MQTT-12 | DEVICE_FAULT | DeviceFault event published | PASS |
+| MQTT-13 | Incorrect device identity | Message discarded | PASS |
+| MQTT-14 | Mismatched machine ID | Message discarded | PASS |
+| MQTT-15 | Invalid result volume | Message discarded | PASS |
+| MQTT-16 | Unsupported message type | Message discarded | PASS |
+| MQTT-17 | Broker disconnection | Connection loss detected | PASS |
+| MQTT-18 | Automatic reconnection | Backend reconnected | PASS |
+| MQTT-19 | Automatic resubscription | Status and event subscriptions restored | PASS |
+| MQTT-20 | Heartbeat after reconnect | Heartbeat event published | PASS |
+| MQTT-21 | Real Java gateway publishing | Device received command payload | PASS |
+
+Live MQTT verification: 21/21 scenarios passed.
+
+### Real Broker Integration Test
+
+Test class:
+
+`com.scentstation.integration.MqttGatewayIntegrationTest`
+
+Test method:
+
+`publishesCommandThroughRealBroker`
+
+The test invokes the actual Java MqttGateway and sends a command through an authenticated Mosquitto broker to a test device client.
+
+Observed output:
+
+```text
+REAL MQTT INTEGRATION TEST PASSED
+Topic: scentstation/1/command
+
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+```
+
+Received command fields:
+
+| Field | Observed value |
+|---|---|
+| type | DISPENSE_COMMAND |
+| commandId | Unique integration test command ID |
+| machineId | 1 |
+| deviceIdentity | scent-device-0001 |
+| slotId | 1 |
+| volumeMl | 0.5 |
+| timestamp | UTC ISO-8601 timestamp |
+
+The test verifies MQTT command transport. It does not execute a physical spray.
+
+### Message Routing Evidence
+
+The Spring Boot backend successfully published the following typed events:
+
+```text
+MQTT event published: type=Heartbeat, machineId=1
+MQTT event published: type=Telemetry, machineId=1
+MQTT event published: type=DeviceAck, machineId=1
+MQTT event published: type=DeviceResult, machineId=1
+MQTT event published: type=DeviceFault, machineId=1
+```
+
+Invalid messages were rejected with the following validation reasons:
+
+```text
+Unknown device
+Machine mismatch
+Invalid result volume
+Unsupported message type/topic
+```
+
+### Connection Recovery Evidence
+
+The broker was restarted while the Spring Boot backend remained running.
+
+Observed recovery sequence:
+
+```text
+MQTT connection lost; automatic reconnect is enabled
+
+MQTT reconnected to tcp://127.0.0.1:1883;
+subscribed to device status and events
+
+MQTT event published: type=Heartbeat, machineId=1
+```
+
+The backend recovered its MQTT connection and subscriptions without requiring an application restart.
+
+### Issues Encountered and Resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| MySQL authentication failure | Corrected test database credentials | Resolved |
+| MQTT device authentication failure | Corrected device credentials | Resolved |
+| MQTT backend authentication failure | Corrected backend credentials | Resolved |
+| Spring ApplicationContext startup failure | Applied integration profile to contextLoads test | Resolved |
+| Paho runtime persistence directory appeared in Git status | Added runtime directory to .gitignore | Resolved |
+
+The contextLoads test now uses the integration database instead of the default application database configuration.
+
+### Security Verification
+
+- Anonymous connections rejected.
+- Invalid credentials rejected.
+- Cross-device topic publishing rejected.
+- Device identity validated against the database.
+- MQTT passwordfile and local ACL excluded from Git.
+- Mosquitto runtime data and logs excluded from Git.
+- Paho runtime persistence directory excluded from Git.
+- Broker restricted to localhost for development.
+
+### Acceptance Criteria Evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Live MQTT communication | PASS |
+| Authentication and device isolation | PASS |
+| Incoming message validation | PASS |
+| Typed event publication | PASS |
+| Automatic reconnection | PASS |
+| Automatic resubscription | PASS |
+| Real broker command publishing | PASS |
+| Full backend regression | PASS — 437/437 |
+| Runtime file exclusion | PASS |
+
+### Limitations
+
+- The MQTT broker uses authenticated local connections without TLS.
+- Live testing uses MQTT test clients rather than physical hardware.
+- QoS 1 does not guarantee exactly-once physical execution.
+- Successful event publication does not prove downstream business processing.
+- The default application profile is not covered by the integration context smoke test.
+- Order, payment, dispense, inventory and monitoring integration require subsequent verification.
+
+### Conclusion
+
+TASK-022 successfully passed MQTT transport verification and the final backend regression.
+
+Final results:
+
+- Live MQTT verification: 21/21 scenarios passed.
+- Real broker integration: 1/1 test passed.
+- Backend regression: 437/437 tests passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+
+The MQTT communication module is ready for integration with the subsequent Sprint 5 business modules.
+
+See [TASK-022 implementation documentation](../tasks/TASK-022.md) and the [MQTT wire contract](../../iot/protocol/mqtt-message-contract.md).

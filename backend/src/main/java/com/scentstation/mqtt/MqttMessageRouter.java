@@ -1,69 +1,356 @@
+
 package com.scentstation.mqtt;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scentstation.contract.*;
+import com.scentstation.repository.MachineRepository;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Set;
 
 @Component
 public class MqttMessageRouter {
-    private static final Logger log = LoggerFactory.getLogger(MqttMessageRouter.class);
+
+    private static final Logger log =
+            LoggerFactory.getLogger(MqttMessageRouter.class);
+
+    private static final int MAX_PAYLOAD_SIZE = 16384;
+    private static final Duration MAX_CLOCK_SKEW =
+            Duration.ofSeconds(60);
+
     private final ObjectMapper mapper;
     private final ApplicationEventPublisher events;
-    private final MqttProperties properties;
+    private final MachineRepository machines;
 
-    public MqttMessageRouter(ObjectMapper mapper, ApplicationEventPublisher events, MqttProperties properties) {
-        this.mapper = mapper; this.events = events; this.properties = properties;
+    public MqttMessageRouter(
+            ObjectMapper mapper,
+            ApplicationEventPublisher events,
+            MachineRepository machines) {
+
+        this.mapper = mapper;
+        this.events = events;
+        this.machines = machines;
     }
 
     public void route(String topic, byte[] payload) {
+
+        Object event;
+        long machineId = -1;
+
         try {
-            if (topic == null || payload == null || payload.length == 0) throw new IllegalArgumentException("Empty topic/payload");
-            String[] parts = topic.split("/");
-            if (parts.length != 3 || !properties.getTopicPrefix().equals(parts[0]) || parts[1].isBlank())
-                throw new IllegalArgumentException("Unexpected MQTT topic: " + topic);
-            String topicMachineId = parts[1];
-            JsonNode json = mapper.readTree(payload);
-            String machineId = requiredText(json, "machineId");
-            String identity = requiredText(json, "deviceIdentity");
-            if (!topicMachineId.equals(machineId)) throw new IllegalArgumentException("machineId does not match topic");
-            String expectedIdentity = properties.getDevices().get(machineId);
-            if (expectedIdentity == null || !expectedIdentity.equals(identity))
-                throw new IllegalArgumentException("deviceIdentity is not allowlisted for machine");
 
-            switch (parts[2]) {
-                case "status" -> routeStatus(json);
-                case "event" -> routeEvent(json);
-                default -> throw new IllegalArgumentException("Unsupported inbound topic: " + parts[2]);
+            if (topic == null
+                    || payload == null
+                    || payload.length == 0
+                    || payload.length > MAX_PAYLOAD_SIZE) {
+
+                throw new IllegalArgumentException(
+                        "Invalid envelope");
             }
-        } catch (Exception ex) {
-            // MQTT callback must never be terminated by malformed/untrusted input.
-            log.warn("Discarding invalid MQTT message on topic {}: {}", topic, ex.getMessage());
+
+            String[] parts = topic.split("/", -1);
+
+            if (parts.length != 3
+                    || !parts[0].equals("scentstation")) {
+
+                throw new IllegalArgumentException(
+                        "Invalid topic");
+            }
+
+            JsonNode json = mapper.readTree(payload);
+
+            if (json == null || !json.isObject()) {
+                throw new IllegalArgumentException(
+                        "Payload must be a JSON object");
+            }
+
+            machineId = positiveId(json, "machineId");
+
+            if (!Long.toString(machineId).equals(parts[1])) {
+                throw new IllegalArgumentException(
+                        "Machine mismatch");
+            }
+
+            String identity = text(json, "deviceIdentity");
+
+            boolean validDevice = machines.findById(machineId)
+                    .map(machine ->
+                            identity.equals(
+                                    machine.getDeviceIdentity()))
+                    .orElse(false);
+
+            if (!validDevice) {
+                throw new IllegalArgumentException(
+                        "Unknown device");
+            }
+
+            Instant timestamp = Instant.parse(
+                    text(json, "timestamp"));
+
+            if (Duration.between(timestamp, Instant.now())
+                    .abs()
+                    .compareTo(MAX_CLOCK_SKEW) > 0) {
+
+                throw new IllegalArgumentException(
+                        "Stale timestamp");
+            }
+
+            String type = text(json, "type");
+
+            event = switch (parts[2] + ":" + type) {
+
+                case "status:HEARTBEAT" ->
+                        new Heartbeat(
+                                machineId,
+                                identity,
+                                timestamp
+                        );
+
+                case "status:TELEMETRY" ->
+                        new Telemetry(
+                                machineId,
+                                identity,
+                                json.hasNonNull("slotId")
+                                        ? positiveId(json, "slotId")
+                                        : null,
+                                text(json, "sensorType"),
+                                number(json, "sensorValue"),
+                                text(json, "unit"),
+                                timestamp
+                        );
+
+                case "event:DISPENSE_ACK" ->
+                        new DeviceAck(
+                                text(json, "commandId"),
+                                machineId,
+                                identity,
+                                timestamp
+                        );
+
+                case "event:DISPENSE_RESULT" ->
+                        result(
+                                json,
+                                machineId,
+                                identity,
+                                timestamp
+                        );
+
+                case "event:DEVICE_FAULT" ->
+                        new DeviceFault(
+                                machineId,
+                                identity,
+                                text(json, "eventCode"),
+                                choice(
+                                        json,
+                                        "severity",
+                                        Set.of(
+                                                "INFO",
+                                                "WARNING",
+                                                "ERROR",
+                                                "CRITICAL"
+                                        )
+                                ),
+                                text(json, "message"),
+                                timestamp
+                        );
+
+                default ->
+                        throw new IllegalArgumentException(
+                                "Unsupported message type/topic");
+            };
+
+        } catch (DateTimeParseException ex) {
+
+            log.warn(
+                    "Discarding invalid MQTT message: "
+                            + "machineId={}, reason=Invalid timestamp",
+                    machineId
+            );
+            return;
+
+        } catch (JsonProcessingException ex) {
+
+            log.warn(
+                    "Discarding invalid MQTT message: "
+                            + "machineId={}, reason=Invalid JSON",
+                    machineId
+            );
+            return;
+
+        } catch (IllegalArgumentException ex) {
+
+            log.warn(
+                    "Discarding invalid MQTT message: "
+                            + "machineId={}, reason={}",
+                    machineId,
+                    ex.getMessage()
+            );
+            return;
+
+        } catch (DataAccessException ex) {
+
+            log.error(
+                    "MQTT device lookup failed: "
+                            + "machineId={}, error={}",
+                    machineId,
+                    ex.getClass().getSimpleName()
+            );
+            return;
+
+        } catch (IOException ex) {
+
+            log.warn(
+                    "Unable to read MQTT payload: machineId={}",
+                    machineId
+            );
+            return;
+
+        } catch (RuntimeException ex) {
+
+            log.error(
+                    "MQTT routing failed: machineId={}, error={}",
+                    machineId,
+                    ex.getClass().getSimpleName()
+            );
+            return;
+        }
+
+        String eventType = event.getClass().getSimpleName();
+
+        try {
+
+            events.publishEvent(event);
+
+            log.debug(
+                    "MQTT event published: type={}, machineId={}",
+                    eventType,
+                    machineId
+            );
+
+        } catch (RuntimeException ex) {
+
+            log.error(
+                    "MQTT event consumer failed: "
+                            + "type={}, machineId={}, error={}",
+                    eventType,
+                    machineId,
+                    ex.getClass().getSimpleName()
+            );
         }
     }
 
-    private void routeStatus(JsonNode json) throws Exception {
-        switch (requiredText(json, "type")) {
-            case "HEARTBEAT" -> events.publishEvent(mapper.treeToValue(json, Heartbeat.class));
-            case "TELEMETRY" -> events.publishEvent(mapper.treeToValue(json, Telemetry.class));
-            default -> throw new IllegalArgumentException("Unknown status message type");
+    private DeviceResult result(
+            JsonNode json,
+            long machineId,
+            String identity,
+            Instant timestamp) {
+
+        String status = choice(
+                json,
+                "status",
+                Set.of("SUCCESS", "FAILED", "UNCERTAIN")
+        );
+
+        BigDecimal volume =
+                number(json, "volumeDispensedMl");
+
+        if (volume.signum() < 0
+                || (status.equals("SUCCESS")
+                    && volume.signum() == 0)
+                || (status.equals("FAILED")
+                    && volume.signum() != 0)) {
+
+            throw new IllegalArgumentException(
+                    "Invalid result volume");
         }
+
+        return new DeviceResult(
+                text(json, "commandId"),
+                machineId,
+                identity,
+                status,
+                volume,
+                json.hasNonNull("errorCode")
+                        ? text(json, "errorCode")
+                        : null,
+                timestamp
+        );
     }
-    private void routeEvent(JsonNode json) throws Exception {
-        switch (requiredText(json, "type")) {
-            case "ACK" -> events.publishEvent(mapper.treeToValue(json, DeviceAck.class));
-            case "RESULT" -> events.publishEvent(mapper.treeToValue(json, DeviceResult.class));
-            case "FAULT" -> events.publishEvent(mapper.treeToValue(json, DeviceFault.class));
-            default -> throw new IllegalArgumentException("Unknown event message type");
+
+    private static String text(JsonNode json, String key) {
+
+        JsonNode value = json.get(key);
+
+        if (value == null
+                || !value.isTextual()
+                || value.asText().isBlank()
+                || value.asText().length() > 512) {
+
+            throw new IllegalArgumentException(
+                    "Invalid field: " + key);
         }
-    }
-    private String requiredText(JsonNode json, String field) {
-        JsonNode value = json.get(field);
-        if (value == null || !value.isTextual() || value.asText().isBlank())
-            throw new IllegalArgumentException("Missing/invalid field: " + field);
+
         return value.asText();
+    }
+
+    private static long positiveId(
+            JsonNode json,
+            String key) {
+
+        JsonNode value = json.get(key);
+
+        if (value == null
+                || !value.isIntegralNumber()
+                || !value.canConvertToLong()
+                || value.longValue() <= 0) {
+
+            throw new IllegalArgumentException(
+                    "Invalid positive ID: " + key);
+        }
+
+        return value.longValue();
+    }
+
+    private static BigDecimal number(
+            JsonNode json,
+            String key) {
+
+        JsonNode value = json.get(key);
+
+        if (value == null || !value.isNumber()) {
+
+            throw new IllegalArgumentException(
+                    "Invalid numeric field: " + key);
+        }
+
+        return value.decimalValue();
+    }
+
+    private static String choice(
+            JsonNode json,
+            String key,
+            Set<String> allowed) {
+
+        String value = text(json, key);
+
+        if (!allowed.contains(value)) {
+
+            throw new IllegalArgumentException(
+                    "Invalid value for field: " + key);
+        }
+
+        return value;
     }
 }

@@ -1,10 +1,7 @@
 package com.scentstation.contract;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
 
 import java.time.Instant;
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-public record DeviceResult(String machineId, String deviceIdentity, String eventId,
-                           String commandId, String slotId, String result,
-                           String errorCode, Instant occurredAt) { }
+public record DeviceResult(String commandId, long machineId, String deviceIdentity, String status, BigDecimal volumeDispensedMl, String errorCode, Instant timestamp) { }

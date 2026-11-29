@@ -1,10 +1,6 @@
 package com.scentstation.contract;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-
-import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
 import java.time.Instant;
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-public record Telemetry(String machineId, String deviceIdentity, String sensorType,
-                        JsonNode readings, Instant occurredAt) { }
+public record Telemetry(long machineId, String deviceIdentity, Long slotId, String sensorType, BigDecimal sensorValue, String unit, Instant timestamp) { }

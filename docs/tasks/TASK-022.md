@@ -1,116 +1,254 @@
 # TASK-022 — MQTT Device Communication
 
-## 1. Scope
+## 1. Task Overview
 
-This module provides the MQTT transport boundary between Spring Boot and ScentStation devices. It publishes device commands, subscribes to device status/events, validates inbound envelopes, and emits Spring application events. It does **not** call DispenseService, MonitoringService, OrderService, PaymentService, InventoryService, or AlertService.
+- Sprint: Sprint 5
+- Module: IoT Communication
+- Status: Implementation and verification completed; final documentation and Git review pending.
+- Protocol: MQTT 3.1.1
+- Broker: Eclipse Mosquitto
+- Java MQTT Client: Eclipse Paho 1.2.5
 
-## 2. Components
+The MQTT communication module provides bidirectional communication between the Spring Boot backend and registered IoT devices.
 
-- `config/MqttConfig.java`: registers MQTT properties.
-- `config/MqttClientConfiguration.java`: creates the Eclipse Paho 1.2.5 client when MQTT is enabled; configures authenticated connection and automatic reconnect.
-- `mqtt/MqttProperties.java`: external MQTT configuration and per-machine device identity allowlist.
-- `mqtt/MqttGateway.java`: outbound `MqttPort` implementation.
-- `mqtt/MqttSubscriber.java`: subscribes on initial connection and every reconnect.
-- `mqtt/MqttMessageRouter.java`: validates topic, machine identity and message type; malformed messages are logged and discarded.
-- `contract/`: outbound command, inbound event DTOs and `MqttPort` interface.
+See the [MQTT wire contract](../../iot/protocol/mqtt-message-contract.md).
 
-## 3. Topic and payload contract
+## 2. Implementation
 
-Topic prefix defaults to `scentstation`.
+| Component | Responsibility |
+|---|---|
+| MqttGateway | Publishes device commands |
+| MqttSubscriber | Manages subscriptions and reconnection |
+| MqttMessageRouter | Validates inbound messages and publishes typed Spring events |
+| MqttProperties | Provides external MQTT configuration |
+| MqttPort | Defines the MQTT publishing contract |
+| DisabledMqttGateway | Rejects publishing when MQTT is disabled |
 
-| Direction | Topic | QoS | Retain |
-|---|---|---:|---|
-| Backend → device | `scentstation/{machineId}/command` | 1 (configurable) | false |
-| Device → backend | `scentstation/{machineId}/status` | 1 (configurable) | Device/simulator choice; normally false |
-| Device → backend | `scentstation/{machineId}/event` | 1 (configurable) | Device/simulator choice; normally false |
+Supported message types:
 
-All inbound payloads must contain `machineId`, `deviceIdentity`, and `type`. The `machineId` must match the topic segment. `deviceIdentity` must match the server-side allowlist entry for that machine; it is not used as the sole authentication factor. Broker username/password and ACL are the transport authorization boundary.
+- DISPENSE_COMMAND
+- HEARTBEAT
+- TELEMETRY
+- DISPENSE_ACK
+- DISPENSE_RESULT
+- DEVICE_FAULT
 
-### Command example
+## 3. MQTT Topics
 
-```json
-{
-  "commandId": "cmd-001",
-  "machineId": "simulator-001",
-  "commandType": "DISPENSE",
-  "slotId": "slot-01",
-  "orderId": "order-001",
-  "expiresAt": "2026-11-27T12:00:00Z",
-  "parameters": { "durationMs": 800 }
-}
-```
+| Topic | Publisher | Subscriber |
+|---|---|---|
+| scentstation/{machineId}/command | Backend | Device |
+| scentstation/{machineId}/status | Device | Backend |
+| scentstation/{machineId}/event | Device | Backend |
 
-### Status messages
+Messages use QoS 1 and retain false.
 
-`type=HEARTBEAT`: `machineId`, `deviceIdentity`, `status`, optional `firmwareVersion`, `sentAt`.
+QoS 1 provides at-least-once delivery. Business consumers and device simulators must implement idempotency.
 
-`type=TELEMETRY`: `machineId`, `deviceIdentity`, `sensorType`, `readings`, `occurredAt`.
+## 4. Security and Validation
 
-### Event messages
+- Anonymous MQTT connections are disabled.
+- Backend and device accounts use separate credentials.
+- Device usernames correspond to numeric machine IDs.
+- Broker ACL restricts device access to its own topics.
+- Backend validates device identity against the database.
+- Topic machine ID must match the payload machine ID.
+- Timestamp skew must not exceed 60 seconds.
+- Invalid JSON, invalid fields and unsupported message types are rejected.
+- Retained inbound messages are discarded.
+- MQTT credentials and runtime persistence files must not be committed.
+- Valid event routing is logged at DEBUG level.
+- Invalid messages are logged with validation reasons.
 
-`type=ACK`: `machineId`, `deviceIdentity`, optional `eventId`, `commandId`, `status`, `occurredAt`.
+## 5. Connection Recovery
 
-`type=RESULT`: `machineId`, `deviceIdentity`, optional `eventId`, `commandId`, `slotId`, `result`, `errorCode`, `occurredAt`.
+Automatic MQTT reconnection is enabled.
 
-`type=FAULT`: `machineId`, `deviceIdentity`, `faultCode`, `message`, `severity`, `occurredAt`.
+The subscriber restores status and event subscriptions after reconnecting.
 
-These DTOs are transport contracts only. Consumers may handle them with `@EventListener`; business side effects belong to their owning tasks.
+Connection recovery was verified by stopping and restarting the Mosquitto container without restarting the Spring Boot application.
 
-## 4. Spring events
+Physical commands must not be automatically retried by business logic after an uncertain execution.
 
-The router publishes `Heartbeat`, `Telemetry`, `DeviceAck`, `DeviceResult`, and `DeviceFault` through `ApplicationEventPublisher`. No service from another business module is injected into the MQTT package.
+## 6. Mosquitto Setup — Local Development
 
-## 5. Configuration
+1. Install and start Docker Desktop.
 
-MQTT is disabled by default so local development and tests do not require a running broker. Set the following environment variables to enable it:
+2. Copy the ACL template:
 
 ```powershell
-$env:MQTT_ENABLED="true"
-$env:MQTT_BROKER_URL="tcp://localhost:1883"
-$env:MQTT_USERNAME="scentstation-backend"
-$env:MQTT_PASSWORD="<backend-password>"
-$env:MQTT_DEVICE_IDENTITY="simulator-device-001"
+Copy-Item infra/mosquitto/config/aclfile.example infra/mosquitto/config/aclfile
 ```
 
-The checked-in local default maps `simulator-001` to the example identity `simulator-device-001`. For each additional machine, add a separate `scentstation.mqtt.devices.<machineId>=<deviceIdentity>` entry in a deployment-specific configuration file or environment-specific config source. The identity is an additional payload allowlist check; broker credentials and ACLs remain the actual transport authorization. Do not commit secrets.
-
-## 6. Mosquitto setup (local only)
-
-1. Install Docker Desktop and start it.
-2. Copy `infra/mosquitto/config/aclfile.example` to `infra/mosquitto/config/aclfile`.
-3. Generate a password file locally (never commit it):
+3. Generate the password file for a new broker:
 
 ```powershell
 docker run --rm -it -v "${PWD}/infra/mosquitto/config:/mosquitto/config" eclipse-mosquitto:2 mosquitto_passwd -c /mosquitto/config/passwordfile scentstation-backend
-docker run --rm -it -v "${PWD}/infra/mosquitto/config:/mosquitto/config" eclipse-mosquitto:2 mosquitto_passwd /mosquitto/config/passwordfile simulator-001
+
+docker run --rm -it -v "${PWD}/infra/mosquitto/config:/mosquitto/config" eclipse-mosquitto:2 mosquitto_passwd /mosquitto/config/passwordfile 1
 ```
 
-4. Start broker from repository root:
+Use the `-c` option only when creating a new password file.
+
+4. Ensure that the password and ACL files are readable by the Mosquitto service account and have restricted permissions.
+
+5. Start the broker:
 
 ```powershell
 docker compose -f compose.mqtt.yml up -d
 ```
 
-5. Check logs: `docker logs scentstation-mosquitto`.
-6. Set backend environment variables and run the Spring Boot application.
-
-The compose port is bound to `127.0.0.1` only. Do not expose the broker to the public Internet. Keep `passwordfile`, local data/logs and any real credentials out of Git.
-
-## 7. ACL rules
-
-The example ACL gives `scentstation-backend` permission to publish `scentstation/+/command` and subscribe to all device status/event topics. A device logs in with its own MQTT username equal to its `machineId`; `%u` restricts that account to publishing its own status/event and subscribing to its own command topic. Do not reuse a device account across machines.
-
-## 8. Tests
-
-Run from `backend`:
+6. Verify broker status:
 
 ```powershell
-.\mvnw.cmd -Dtest=MqttGatewayTest,MqttMessageRouterTest,MqttSubscriberTest test
-.\mvnw.cmd test
+docker ps --filter "name=scentstation-mosquitto"
+
+docker logs scentstation-mosquitto
 ```
 
-The focused tests verify command topic/JSON/QoS/retain and event routing/rejection. MQTT-disabled tests do not require Mosquitto. End-to-end interoperability must additionally be checked with TASK-037 simulator against a running local broker.
+The broker port is bound to 127.0.0.1 only. Do not expose this development broker to the public Internet.
 
-## 9. TASK-037 integration
+Replace example machine ID 1 with an actual registered machine ID when testing another device.
 
-Simulator should subscribe to `scentstation/{machineId}/command` using its per-device broker account and publish HEARTBEAT/TELEMETRY to `/status`, and ACK/RESULT/FAULT to `/event`. Ensure its MQTT username is exactly the configured `machineId`, and its `deviceIdentity` matches the backend allowlist. Agree on the command/event field names above before merging both tasks.
+## 7. Backend Configuration
+
+| Environment variable | Development value |
+|---|---|
+| MQTT_ENABLED | true |
+| MQTT_BROKER_URL | tcp://127.0.0.1:1883 |
+| MQTT_CLIENT_ID | scentstation-backend |
+| MQTT_USERNAME | scentstation-backend |
+| MQTT_PASSWORD | Local broker password |
+| MQTT_CONNECTION_TIMEOUT | 10 |
+| MQTT_LOG_LEVEL | DEBUG for testing, INFO by default |
+
+MQTT is disabled by default.
+
+When MQTT is disabled, DisabledMqttGateway explicitly rejects command publishing.
+
+## 8. Testing and Verification
+
+### 8.1 Automated Tests
+
+| Test suite | Result |
+|---|---|
+| MQTT unit tests before logging changes | 16 passed |
+| Backend regression before logging changes | 436 passed |
+| DatabaseIntegrationTest | 4 passed |
+| MqttGatewayIntegrationTest | 1 passed |
+| Final backend regression | 437 passed, 0 failures, 0 errors, 0 skipped |
+
+Final regression completed on 2026-11-30 at 03:31:15 (UTC+7).
+
+Execution time: 58.679 seconds.
+
+Build result: BUILD SUCCESS.
+
+### 8.2 Live Broker Verification
+
+Test date: 2026-11-30.
+
+Broker: Eclipse Mosquitto 2.1.4.
+
+| Test ID | Scenario | Result |
+|---|---|---|
+| MQTT-01 | Broker startup | PASS |
+| MQTT-02 | Backend authentication | PASS |
+| MQTT-03 | Device authentication | PASS |
+| MQTT-04 | Reject invalid credentials | PASS |
+| MQTT-05 | Reject anonymous connection | PASS |
+| MQTT-06 | Reject cross-device publishing | PASS |
+| MQTT-07 | Spring Boot connects to broker | PASS |
+| MQTT-08 | HEARTBEAT event routing | PASS |
+| MQTT-09 | TELEMETRY event routing | PASS |
+| MQTT-10 | DISPENSE_ACK event routing | PASS |
+| MQTT-11 | DISPENSE_RESULT event routing | PASS |
+| MQTT-12 | DEVICE_FAULT event routing | PASS |
+| MQTT-13 | Reject incorrect device identity | PASS |
+| MQTT-14 | Reject mismatched machine ID | PASS |
+| MQTT-15 | Reject invalid result volume | PASS |
+| MQTT-16 | Reject unsupported message type | PASS |
+| MQTT-17 | Detect broker disconnection | PASS |
+| MQTT-18 | Automatic reconnection | PASS |
+| MQTT-19 | Restore subscriptions | PASS |
+| MQTT-20 | Receive heartbeat after reconnection | PASS |
+| MQTT-21 | Java gateway publishes command through real broker | PASS |
+
+### 8.3 Real Broker Integration Test
+
+Test class:
+
+`com.scentstation.integration.MqttGatewayIntegrationTest`
+
+The test creates authenticated backend and device MQTT clients, invokes the actual MqttGateway implementation and verifies the received command payload.
+
+Enable the test only when a local broker is available:
+
+```powershell
+$env:MQTT_INTEGRATION_TEST = "true"
+$env:MQTT_BROKER_URL = "tcp://127.0.0.1:1883"
+$env:MQTT_PASSWORD = Read-Host "MQTT backend password"
+$env:MQTT_DEVICE_PASSWORD = Read-Host "MQTT device password"
+
+.\mvnw.cmd "-Dtest=MqttGatewayIntegrationTest" test
+```
+
+Run from the backend directory.
+
+Do not run this test against a broker connected to physical dispensing hardware.
+
+The test is disabled by default to avoid requiring a running broker for ordinary Maven test execution.
+
+### 8.4 Regression Issues and Resolution
+
+| Issue | Resolution |
+|---|---|
+| MySQL authentication failure | Corrected test database credentials |
+| MQTT authentication failure | Corrected backend broker credentials |
+| ApplicationContext startup failure | Configured contextLoads test to use the integration profile |
+| MQTT runtime persistence directory | Added Git ignore rule |
+
+The application context smoke test now uses the
+integration database and is enabled through
+RUN_INTEGRATION_TESTS.
+
+Final regression: 437/437 tests passed.
+
+## 9. Integration Boundaries
+
+TASK-022 is responsible for MQTT transport, message validation and typed event publication.
+
+The following business responsibilities belong to subsequent tasks:
+
+| Task | Responsibility |
+|---|---|
+| TASK-023 | Dispense command lifecycle and execution |
+| TASK-024 | Payment processing |
+| TASK-025 | Order and dispense workflow |
+| TASK-026 | Inventory deduction and refill |
+| TASK-027 | Heartbeat monitoring, telemetry and alerts |
+| TASK-037 | IoT device simulator |
+
+Successful MQTT event publication does not independently prove successful business processing or database updates.
+
+## 10. Limitations
+
+- Local development uses an authenticated MQTT broker without TLS.
+- QoS 1 does not guarantee exactly-once execution.
+- Live verification uses simulated MQTT clients, not physical hardware.
+- Cross-module business integration requires separate verification.
+
+## 11. Definition of Done
+
+- [x] MQTT gateway implemented.
+- [x] MQTT subscriber implemented.
+- [x] Message router implemented.
+- [x] MQTT wire contract documented.
+- [x] Authentication and ACL verified.
+- [x] Inbound message routing verified.
+- [x] Invalid message rejection verified.
+- [x] Reconnection and resubscription verified.
+- [x] Real broker gateway integration test passed.
+- [ ] Credential rotation and final security review.
+- [x] Final backend regression passed.
+- [ ] Changes committed and pushed.

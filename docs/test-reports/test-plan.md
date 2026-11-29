@@ -159,3 +159,108 @@ Chuẩn bị schema test 21 bảng và seed 5 role; bật biến môi trường 
 - Unauthorized users cannot reset passwords.
 - Tenant isolation is maintained.
 - Mandatory password changes are enforced by the backend.
+
+## TASK-022 — MQTT Device Communication — Test Plan
+
+### Testing objectives
+
+- Verify bidirectional MQTT communication between the backend and registered IoT devices.
+- Verify MQTT authentication and device topic isolation.
+- Validate incoming MQTT messages against the wire contract.
+- Verify typed Spring event publication.
+- Verify automatic reconnection and subscription recovery.
+- Verify command publishing through a real MQTT broker.
+- Ensure existing backend functionality remains unaffected.
+
+### Testing environment
+
+| Component | Configuration |
+|---|---|
+| Backend | Spring Boot |
+| MQTT broker | Eclipse Mosquitto 2.1.4 |
+| MQTT client | Eclipse Paho 1.2.5 |
+| Protocol | MQTT 3.1.1 |
+| Broker address | tcp://127.0.0.1:1883 |
+| Quality of Service | QoS 1 |
+| Retain | false |
+| Database | MySQL — scentstation_test |
+| Testing framework | JUnit, Mockito, Spring Boot Test |
+| Build tool | Maven Wrapper |
+| Infrastructure | Docker Compose |
+
+### Test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| MQTT-01 | Start Mosquitto broker | Broker starts successfully |
+| MQTT-02 | Authenticate backend account | Connection accepted |
+| MQTT-03 | Authenticate registered device | Connection accepted |
+| MQTT-04 | Connect with invalid credentials | Connection rejected |
+| MQTT-05 | Connect anonymously | Connection rejected |
+| MQTT-06 | Publish to another device's topic | Publishing rejected |
+| MQTT-07 | Start MQTT-enabled Spring Boot | Backend connects and subscribes |
+| MQTT-08 | Publish valid HEARTBEAT | Heartbeat event published |
+| MQTT-09 | Publish valid TELEMETRY | Telemetry event published |
+| MQTT-10 | Publish valid DISPENSE_ACK | DeviceAck event published |
+| MQTT-11 | Publish valid DISPENSE_RESULT | DeviceResult event published |
+| MQTT-12 | Publish valid DEVICE_FAULT | DeviceFault event published |
+| MQTT-13 | Publish incorrect device identity | Message discarded |
+| MQTT-14 | Publish mismatched machine ID | Message discarded |
+| MQTT-15 | Publish invalid result volume | Message discarded |
+| MQTT-16 | Publish unsupported message type | Message discarded |
+| MQTT-17 | Stop or restart broker | Connection loss detected |
+| MQTT-18 | Restore broker availability | Backend reconnects automatically |
+| MQTT-19 | Reconnect MQTT client | Subscriptions restored |
+| MQTT-20 | Publish heartbeat after reconnection | Event published successfully |
+| MQTT-21 | Publish command using Java MqttGateway | Device client receives valid command |
+
+### Automated testing
+
+| Test class | Purpose |
+|---|---|
+| MqttGatewayTest | Verify command serialization, topic, QoS and retain configuration |
+| MqttMessageRouterTest | Verify message validation and typed event routing |
+| MqttSubscriberTest | Verify MQTT subscriber behavior |
+| MqttGatewayIntegrationTest | Verify actual command publishing through Mosquitto |
+| DatabaseIntegrationTest | Verify database integration |
+| ScentstationBackendApplicationTests | Verify Spring ApplicationContext startup using the integration profile |
+
+### Regression testing
+
+Execute the full backend test suite with database integration and real MQTT integration enabled.
+
+Required environment variables:
+
+- RUN_INTEGRATION_TESTS=true
+- MQTT_INTEGRATION_TEST=true
+- MQTT_ENABLED=false
+- TEST_DB_PASSWORD
+- TEST_JWT_SECRET
+- MQTT_BROKER_URL
+- MQTT_PASSWORD
+- MQTT_DEVICE_PASSWORD
+
+The Spring application MQTT connection is disabled during ordinary regression contexts. The dedicated MQTT integration test connects directly to the real broker.
+
+Execute from the backend directory:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+### Acceptance criteria
+
+- All planned live MQTT scenarios pass.
+- All automated MQTT tests pass.
+- Real broker integration test passes without being skipped.
+- Full backend regression completes with zero failures, errors and skipped tests.
+- MQTT credentials and runtime persistence files are excluded from Git.
+- The MQTT wire contract and setup instructions are documented.
+
+### Scope limitations
+
+TASK-022 verifies MQTT transport and message routing.
+
+Physical dispensing, payment processing, order lifecycle, inventory deduction and monitoring business updates require separate cross-module integration tests.
+
+Real broker tests must run in an isolated development environment without physical dispensing hardware.

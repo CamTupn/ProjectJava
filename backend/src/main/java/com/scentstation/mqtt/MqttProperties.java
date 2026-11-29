@@ -1,8 +1,6 @@
 package com.scentstation.mqtt;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import java.util.HashMap;
-import java.util.Map;
 
 @ConfigurationProperties(prefix = "scentstation.mqtt")
 public class MqttProperties {
@@ -13,10 +11,6 @@ public class MqttProperties {
     private String password = "";
     private int connectionTimeoutSeconds = 10;
     private int keepAliveSeconds = 30;
-    private int qos = 1;
-    private boolean commandRetained = false;
-    private String topicPrefix = "scentstation";
-    private Map<String, String> devices = new HashMap<>();
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -32,12 +26,4 @@ public class MqttProperties {
     public void setConnectionTimeoutSeconds(int v) { this.connectionTimeoutSeconds = v; }
     public int getKeepAliveSeconds() { return keepAliveSeconds; }
     public void setKeepAliveSeconds(int v) { this.keepAliveSeconds = v; }
-    public int getQos() { return qos; }
-    public void setQos(int qos) { this.qos = qos; }
-    public boolean isCommandRetained() { return commandRetained; }
-    public void setCommandRetained(boolean commandRetained) { this.commandRetained = commandRetained; }
-    public String getTopicPrefix() { return topicPrefix; }
-    public void setTopicPrefix(String topicPrefix) { this.topicPrefix = topicPrefix; }
-    public Map<String, String> getDevices() { return devices; }
-    public void setDevices(Map<String, String> devices) { this.devices = devices; }
 }

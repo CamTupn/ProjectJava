@@ -17,26 +17,34 @@ import org.springframework.stereotype.Component;
 public class MqttGateway implements MqttPort {
     private static final Logger log = LoggerFactory.getLogger(MqttGateway.class);
     private final MqttClient client;
-    private final MqttProperties properties;
     private final ObjectMapper objectMapper;
 
     public MqttGateway(MqttClient client, MqttProperties properties, ObjectMapper objectMapper) {
-        this.client = client; this.properties = properties; this.objectMapper = objectMapper;
+        this.client = client;
+        this.objectMapper = objectMapper;
     }
 
-    @Override public void publishCommand(DeviceCommand command) {
-        if (command == null || blank(command.machineId()) || blank(command.commandId())) {
+    @Override public void publish(DeviceCommand command) {
+        if (command == null || command.machineId() <= 0 || blank(command.commandId())) {
             throw new IllegalArgumentException("command, machineId and commandId are required");
         }
-        if (!command.machineId().matches("[A-Za-z0-9_-]{1,64}")) {
-            throw new IllegalArgumentException("machineId contains characters not allowed in an MQTT topic segment");
+        if (command.slotId() <= 0 || blank(command.deviceIdentity()) || command.volumeMl() == null || command.volumeMl().signum() <= 0 || command.timestamp() == null) {
+            throw new IllegalArgumentException("Invalid command fields");
         }
-        String topic = properties.getTopicPrefix() + "/" + command.machineId() + "/command";
+        String topic = "scentstation" + "/" + command.machineId() + "/command";
         try {
-            byte[] payload = objectMapper.writeValueAsBytes(command);
+            var json = objectMapper.createObjectNode();
+            json.put("type", "DISPENSE_COMMAND");
+            json.put("commandId", command.commandId());
+            json.put("machineId", command.machineId());
+            json.put("deviceIdentity", command.deviceIdentity());
+            json.put("slotId", command.slotId());
+            json.put("volumeMl", command.volumeMl());
+            json.put("timestamp", command.timestamp().toString());
+            byte[] payload = objectMapper.writeValueAsBytes(json);
             MqttMessage message = new MqttMessage(payload);
-            message.setQos(properties.getQos());
-            message.setRetained(properties.isCommandRetained());
+            message.setQos(1);
+            message.setRetained(false);
             client.publish(topic, message);
             log.debug("Published MQTT command {} to {}", command.commandId(), topic);
         } catch (JsonProcessingException e) {
