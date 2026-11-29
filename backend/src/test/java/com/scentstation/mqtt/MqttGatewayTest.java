@@ -3,7 +3,6 @@ package com.scentstation.mqtt;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scentstation.contract.DeviceCommand;
 import org.eclipse.paho.client.mqttv3.MqttClient;
-import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
