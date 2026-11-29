@@ -1,311 +1,66 @@
-import { useEffect, useState } from 'react'
-import { X, Package } from 'lucide-react'
-import type { Product, ProductRequest } from '../../../types/product'
+import { useState, type FormEvent } from 'react'
+import { X } from 'lucide-react'
+import type { Product, CreateProductRequest, UpdateProductRequest } from '../../../types/product'
+import type { Tenant } from '../../../types/tenant'
+import { getApiErrorMessage } from '../../../services/apiClient'
 
-interface ProductFormProps {
-  initialData?: Product | null
+const field = 'w-full rounded-xl border border-violet-100 bg-white px-3 py-3 text-sm outline-none focus:border-violet-500'
+interface Props {
+  initialData: Product | null
+  tenants: Tenant[]
+  isSuperAdmin: boolean
+  tenantName: string
   onClose: () => void
-  onSubmit: (data: ProductRequest) => void
+  onCreate: (data: CreateProductRequest) => Promise<void>
+  onUpdate: (id: number, data: UpdateProductRequest) => Promise<void>
 }
-
-const defaultForm: ProductRequest = {
-  tenantId: 1,
-  sku: '',
-  name: '',
-  description: '',
-  fragranceNotes: '',
-  imageUrl: '',
-  price: 15000,
-  volumePerSprayMl: 0.15,
-  status: 'ACTIVE',
-}
-
-export default function ProductForm({
-  initialData,
-  onClose,
-  onSubmit,
-}: ProductFormProps) {
-  const [formData, setFormData] = useState<ProductRequest>(defaultForm)
-
-  const [errors, setErrors] = useState({
-    sku: '',
-    name: '',
-    price: '',
-    volumePerSprayMl: '',
-  })
-
-  useEffect(() => {
-    if (initialData) {
-      setFormData({
-        tenantId: initialData.tenantId,
-        sku: initialData.sku,
-        name: initialData.name,
-        description: initialData.description ?? '',
-        fragranceNotes: initialData.fragranceNotes ?? '',
-        imageUrl: initialData.imageUrl ?? '',
-        price: initialData.price,
-        volumePerSprayMl: initialData.volumePerSprayMl,
-        status: initialData.status,
-      })
-    } else {
-      setFormData(defaultForm)
-    }
-  }, [initialData])
-
-  const handleChange = (
-    field: keyof ProductRequest,
-    value: string | number,
-  ) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }))
-
-    if (field in errors) {
-      setErrors((prev) => ({
-        ...prev,
-        [field]: '',
-      }))
-    }
-  }
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+export default function ProductForm({ initialData, tenants, isSuperAdmin, tenantName, onClose, onCreate, onUpdate }: Props) {
+  const [tenantId, setTenantId] = useState(String(initialData?.tenantId ?? ''))
+  const [sku, setSku] = useState(initialData?.sku ?? '')
+  const [name, setName] = useState(initialData?.name ?? '')
+  const [description, setDescription] = useState(initialData?.description ?? '')
+  const [notes, setNotes] = useState(initialData?.fragranceNotes ?? '')
+  const [url, setUrl] = useState(initialData?.imageUrl ?? '')
+  const [price, setPrice] = useState(String(initialData?.price ?? ''))
+  const [volume, setVolume] = useState(String(initialData?.volumePerSprayMl ?? ''))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-
-    const nextErrors = {
-      sku: formData.sku.trim() ? '' : 'Vui lòng nhập mã SKU',
-      name: formData.name.trim() ? '' : 'Vui lòng nhập tên sản phẩm',
-      price:
-        formData.price > 0 ? '' : 'Giá sản phẩm phải lớn hơn 0',
-      volumePerSprayMl:
-        formData.volumePerSprayMl > 0
-          ? ''
-          : 'Lượng nước hoa mỗi lần xịt phải lớn hơn 0',
+    if (busy) return
+    setError('')
+    if (!name.trim() || (!initialData && !sku.trim())) { setError('Vui lòng nhập tên và SKU hợp lệ.'); return }
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(price) || !/^\d{1,6}(\.\d{1,2})?$/.test(volume) || Number(volume) <= 0) {
+      setError('Giá và dung tích không hợp lệ (tối đa 2 chữ số thập phân).'); return
     }
-
-    setErrors(nextErrors)
-
-    if (Object.values(nextErrors).some(Boolean)) return
-
-    onSubmit({
-      ...formData,
-      sku: formData.sku.trim().toUpperCase(),
-      name: formData.name.trim(),
-      description: formData.description.trim(),
-      fragranceNotes: formData.fragranceNotes.trim(),
-    })
+    if (!initialData && isSuperAdmin && !tenants.some(t => String(t.id) === tenantId && t.status === 'ACTIVE')) { setError('Chọn thương hiệu đang hoạt động.'); return }
+    const data: UpdateProductRequest = { name: name.trim(), description, fragranceNotes: notes, imageUrl: url.trim(), price: Number(price), volumePerSprayMl: Number(volume) }
+    setBusy(true)
+    try {
+      if (initialData) await onUpdate(initialData.id, data)
+      else await onCreate({ ...data, sku: sku.trim(), status: 'ACTIVE', ...(isSuperAdmin ? { tenantId: Number(tenantId) } : {}) })
+      onClose()
+    } catch (err) { setError(getApiErrorMessage(err)) } finally { setBusy(false) }
   }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4">
-      <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#eee7e1] px-6 py-5">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-[#eef0ff] p-3 text-[#5865f2]">
-              <Package size={22} />
-            </div>
-
-            <div>
-              <h2 className="text-lg font-bold text-[#302720]">
-                {initialData ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm mới'}
-              </h2>
-              <p className="mt-1 text-sm text-[#95877c]">
-                Quản lý thông tin sản phẩm nước hoa
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-[#95877c] transition hover:bg-[#f1efff] hover:text-[#5865f2]"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Thương hiệu <span className="text-red-500">*</span>
-              </label>
-
-              <select
-                value={formData.tenantId}
-                onChange={(e) =>
-                  handleChange('tenantId', Number(e.target.value))
-                }
-                className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              >
-                <option value={1}>ScentStation Demo</option>
-                <option value={2}>Brand Aroma</option>
-                <option value={3}>Brand Luxury</option>
-                <option value={4}>Flower Perfume</option>
-                <option value={5}>Oriental Scents</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Mã SKU <span className="text-red-500">*</span>
-              </label>
-
-              <input
-                value={formData.sku}
-                onChange={(e) => handleChange('sku', e.target.value)}
-                placeholder="VD: SCENT-ROSE-001"
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm uppercase outline-none focus:border-[#5865f2]"
-              />
-
-              {errors.sku && (
-                <p className="mt-1 text-xs text-red-500">{errors.sku}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Tên sản phẩm <span className="text-red-500">*</span>
-              </label>
-
-              <input
-                value={formData.name}
-                onChange={(e) => handleChange('name', e.target.value)}
-                placeholder="VD: Rose Elegance"
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-
-              {errors.name && (
-                <p className="mt-1 text-xs text-red-500">{errors.name}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Giá mỗi lần xịt (VNĐ)
-              </label>
-
-              <input
-                type="number"
-                min="1"
-                value={formData.price}
-                onChange={(e) =>
-                  handleChange('price', Number(e.target.value))
-                }
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-
-              {errors.price && (
-                <p className="mt-1 text-xs text-red-500">{errors.price}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Lượng nước hoa mỗi lần xịt (ml)
-              </label>
-
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={formData.volumePerSprayMl}
-                onChange={(e) =>
-                  handleChange(
-                    'volumePerSprayMl',
-                    Number(e.target.value),
-                  )
-                }
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-
-              {errors.volumePerSprayMl && (
-                <p className="mt-1 text-xs text-red-500">
-                  {errors.volumePerSprayMl}
-                </p>
-              )}
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Ghi chú hương thơm
-              </label>
-
-              <input
-                value={formData.fragranceNotes}
-                onChange={(e) =>
-                  handleChange('fragranceNotes', e.target.value)
-                }
-                placeholder="VD: Hoa hồng, hoa nhài, xạ hương"
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Mô tả sản phẩm
-              </label>
-
-              <textarea
-                rows={3}
-                value={formData.description}
-                onChange={(e) =>
-                  handleChange('description', e.target.value)
-                }
-                placeholder="Nhập mô tả sản phẩm..."
-                className="w-full resize-none rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Đường dẫn hình ảnh
-              </label>
-
-              <input
-                value={formData.imageUrl}
-                onChange={(e) =>
-                  handleChange('imageUrl', e.target.value)
-                }
-                placeholder="https://example.com/product.jpg"
-                className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Trạng thái
-              </label>
-
-              <select
-                value={formData.status}
-                onChange={(e) => handleChange('status', e.target.value)}
-                className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
-              >
-                <option value="ACTIVE">Đang kinh doanh</option>
-                <option value="INACTIVE">Ngừng kinh doanh</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 border-t border-[#eee7e1] pt-5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-[#e8e5f5] px-5 py-2.5 text-sm font-medium text-[#76675c] transition hover:bg-[#f5f4ff]"
-            >
-              Hủy
-            </button>
-
-            <button
-              type="submit"
-              className="rounded-xl bg-[#5865f2] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4854df]"
-            >
-              {initialData ? 'Lưu thay đổi' : 'Thêm sản phẩm'}
-            </button>
-          </div>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+      <section role="dialog" aria-modal="true" aria-labelledby="product-form-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <div className="mb-5 flex items-center justify-between"><h2 id="product-form-title" className="text-xl font-bold">{initialData ? 'Chỉnh sửa / Edit product' : 'Thêm sản phẩm / Add product'}</h2><button type="button" aria-label="Close" disabled={busy} onClick={onClose}><X /></button></div>
+        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        <form onSubmit={submit} className="space-y-4">
+          <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+            <label className="text-sm">Thương hiệu / Tenant{isSuperAdmin && !initialData ? <select className={field} required value={tenantId} onChange={e => setTenantId(e.target.value)}><option value="">Chọn thương hiệu</option>{tenants.filter(t => t.status === 'ACTIVE').map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select> : <input className={field} readOnly value={tenantName} />}</label>
+            <label className="text-sm">SKU<input className={field} required maxLength={100} readOnly={!!initialData} value={sku} onChange={e => setSku(e.target.value)} /></label>
+            <label className="text-sm sm:col-span-2">Tên / Name<input className={field} required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label>
+            <label className="text-sm">Giá mỗi lần xịt / Price (VND)<input className={field} required type="number" min="0" max="9999999999.99" step="0.01" value={price} onChange={e => setPrice(e.target.value)} /></label>
+            <label className="text-sm">Dung tích mỗi lần xịt / Volume (ml)<input className={field} required type="number" min="0.01" max="999999.99" step="0.01" value={volume} onChange={e => setVolume(e.target.value)} /></label>
+            <label className="text-sm sm:col-span-2">Hương thơm / Fragrance notes<textarea className={field} value={notes} onChange={e => setNotes(e.target.value)} /></label>
+            <label className="text-sm sm:col-span-2">Mô tả / Description<textarea className={field} value={description} onChange={e => setDescription(e.target.value)} /></label>
+            <label className="text-sm sm:col-span-2">Đường dẫn ảnh / Image URL<input className={field} maxLength={500} value={url} onChange={e => setUrl(e.target.value)} /></label>
+          </fieldset>
+          <div className="flex justify-end gap-3"><button type="button" disabled={busy} onClick={onClose} className="rounded-xl border px-5 py-3">Hủy / Cancel</button><button disabled={busy} className="rounded-xl bg-[#5865f2] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Đang lưu...' : 'Lưu / Save'}</button></div>
         </form>
-      </div>
+      </section>
     </div>
   )
 }
