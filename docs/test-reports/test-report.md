@@ -1009,3 +1009,170 @@ Final results:
 The MQTT communication module is ready for integration with the subsequent Sprint 5 business modules.
 
 See [TASK-022 implementation documentation](../tasks/TASK-022.md) and the [MQTT wire contract](../../iot/protocol/mqtt-message-contract.md).
+
+---
+
+## TASK-023 — Kiosk Dispense Control Test Report
+
+### Test execution summary
+
+| Item | Information |
+|---|---|
+| Task | TASK-023 |
+| Module | Kiosk Dispense Control |
+| Integration branch | feature/sprint5-backend-integration |
+| Test database | scentstation_test |
+| MQTT broker | Eclipse Mosquitto |
+| Test completion date | December 1, 2026 |
+| Final result | PASS |
+
+### Automated test results
+
+| Test suite | Tests | Failures | Errors | Skipped | Result |
+|---|---:|---:|---:|---:|---|
+| Targeted dispense suite | 66 | 0 | 0 | 0 | PASS |
+| Real MQTT dispense integration | 3 | 0 | 0 | 0 | PASS |
+| Final backend regression | 506 | 0 | 0 | 0 | PASS |
+
+The targeted and MQTT integration tests are included in the final regression suite and must not be counted again when calculating the total number of tests.
+
+### Targeted dispense verification
+
+The targeted test suite covers the dispense service, dispatch worker, timeout job, controller security and database integration.
+
+The final targeted execution completed successfully:
+
+```text
+Tests run: 66, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 13.063 s
+Finished at: 2026-12-01T01:27:13+07:00
+```
+
+### Database integration verification
+
+The dispense module was tested against the MySQL integration database.
+
+Verification included:
+
+- Command persistence.
+- Execution persistence.
+- Duplicate execution prevention.
+- Transaction rollback.
+- Concurrent command creation for the same order.
+- Concurrent command creation for the same slot.
+- Concurrent worker claim protection.
+
+A concurrency test initially detected that two workers could successfully claim the same command.
+
+The dispatch implementation was corrected to retrieve a scalar candidate projection before acquiring transactional locks and to recheck the command status after locking.
+
+The affected concurrency test passed after the correction.
+
+### Real MQTT integration verification
+
+The dispense module was connected to the real Mosquitto broker using authenticated MQTT clients.
+
+The integration tests exercised command publication and simulated device responses.
+
+| Scenario | Result |
+|---|---|
+| Successful dispensing response | PASS |
+| Duplicate device result | PASS |
+| Failed dispensing response | PASS |
+
+Execution evidence:
+
+```text
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 39.368 s
+Finished at: 2026-12-01T01:39:19+07:00
+```
+
+### Issues encountered and resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| Dispatch worker referenced outdated service methods | Updated worker to use transactional command claiming | Resolved |
+| Timeout job referenced outdated service methods | Updated timeout processing methods | Resolved |
+| Existing unit tests referenced outdated interfaces | Updated test fixtures and service expectations | Resolved |
+| Product test fixture could not use an ID setter | Used ReflectionTestUtils for test fixture initialization | Resolved |
+| Concurrent workers could claim the same command | Introduced scalar candidate projection, transactional locking and status revalidation | Resolved |
+| Background scheduling could interfere with integration tests | Disabled dispense scheduling in the integration test profile | Resolved |
+
+### Final regression evidence
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+Final Maven output:
+
+```text
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 506, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] BUILD SUCCESS
+[INFO]
+[INFO] Total time: 49.064 s
+[INFO] Finished at: 2026-12-01T01:40:52+07:00
+```
+
+### Regression comparison
+
+| Development milestone | Tests passed |
+|---|---:|
+| Account Management | 420 |
+| TASK-022 MQTT Communication | 437 |
+| TASK-023 Dispense Control | 506 |
+
+The final TASK-023 regression contains 69 more tests than the TASK-022 regression baseline.
+
+### Acceptance criteria evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Dispense command management | PASS |
+| Command dispatch validation | PASS |
+| Timeout and pending expiration handling | PASS |
+| Idempotent result processing | PASS |
+| Role-based authorization | PASS |
+| Database transaction verification | PASS |
+| Concurrent command creation protection | PASS |
+| Concurrent worker claim protection | PASS |
+| Real MQTT dispense integration | PASS — 3/3 |
+| Full backend regression | PASS — 506/506 |
+
+### Limitations
+
+- Tests use simulated MQTT devices rather than physical dispensing hardware.
+- Physical exactly-once execution is not guaranteed by MQTT QoS 1.
+- Full payment and order orchestration is not included in this verification.
+- Inventory deduction and monitoring updates require separate integration tests.
+- The default application profile is not covered by the integration profile context smoke test.
+- Credential exclusion must be verified during the final Git review.
+
+### Conclusion
+
+TASK-023 successfully passed its module-level functional, security, database, concurrency and real MQTT integration tests.
+
+Final results:
+
+- Targeted dispense tests: 66/66 passed.
+- Real MQTT dispense integration: 3/3 passed.
+- Full backend regression: 506/506 passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+
+The dispense control module is ready for subsequent Sprint 5 payment, order and inventory integration.
+
+See [TASK-023 implementation documentation](../tasks/TASK-023.md) for implementation details.

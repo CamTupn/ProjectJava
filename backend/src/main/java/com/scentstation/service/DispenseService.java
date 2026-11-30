@@ -28,6 +28,8 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.time.ZoneOffset;
+import java.math.BigDecimal;
 
 @Service
 @Transactional
@@ -55,38 +57,76 @@ public class DispenseService implements DispensePort {
 
     @Override
     public CommandView createCommand(DispenseRequest request) {
-        if (request == null || request.orderId() == null || request.machineId() == null
-                || request.slotId() == null || request.volumeMl() == null
-                || request.volumeMl().signum() <= 0) {
-            throw new IllegalArgumentException("Dispense request is invalid");
-        }
 
-        Order order = orderRepository.findById(request.orderId())
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: " + request.orderId()));
-        Machine machine = machineRepository.findById(request.machineId())
-                .orElseThrow(() -> new ResourceNotFoundException("Machine not found with ID: " + request.machineId()));
-        MachineSlot slot = slotRepository.findById(request.slotId())
-                .orElseThrow(() -> new ResourceNotFoundException("Slot not found with ID: " + request.slotId()));
+        if (request == null || request.orderId() == null
+                || request.machineId() == null || request.slotId() == null
+                || request.volumeMl() == null || request.orderId() <= 0
+                || request.machineId() <= 0 || request.slotId() <= 0 || request.volumeMl().signum() <= 0) {
+            throw new IllegalArgumentException(
+                    "Dispense request is invalid");
+        }
+        // Lock order: Machine -> Slot -> Order
+        Machine machine = machineRepository
+                .findByIdForUpdate(request.machineId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Machine not found"));
+
+        MachineSlot slot = slotRepository
+                .findByIdForUpdate(request.slotId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Slot not found"));
+
+        Order order = orderRepository
+                .findByIdForUpdate(request.orderId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Order not found"));
 
         validateRequest(order, machine, slot, request);
-        if (commandRepository.findByOrder_Id(order.getId()).isPresent()) {
-            throw new ResourceConflictException("A dispense command already exists for order: " + order.getId());
+
+        if (commandRepository.findByOrder_Id(
+                order.getId()).isPresent()) {
+
+            throw new ResourceConflictException(
+                    "A dispense command already exists for this order");
+        }
+
+        boolean slotBusy = commandRepository.existsBySlot_IdAndStatusIn(
+                slot.getId(),
+                List.of(DispenseCommandStatus.PENDING, DispenseCommandStatus.SENT, DispenseCommandStatus.ACKNOWLEDGED, DispenseCommandStatus.UNCERTAIN));
+
+        if (slotBusy) {
+            throw new ResourceConflictException(
+                    "Slot has an active or unreconciled dispense command");
         }
 
         DispenseCommand command = new DispenseCommand();
+
         command.setCommandToken(UUID.randomUUID().toString());
+
         command.setOrder(order);
         command.setMachine(machine);
         command.setSlot(slot);
-        command.setCommandType(DispenseCommandType.CUSTOMER_ORDER);
+        command.setCommandType(
+                DispenseCommandType.CUSTOMER_ORDER);
+
         command.setVolumeMl(request.volumeMl());
-        command.setStatus(DispenseCommandStatus.PENDING);
-        command.setCreatedAt(LocalDateTime.now());
+
+        command.setStatus(
+                DispenseCommandStatus.PENDING);
+
+        command.setCreatedAt(
+                LocalDateTime.now(ZoneOffset.UTC));
+
         try {
             command = commandRepository.saveAndFlush(command);
+
         } catch (DataIntegrityViolationException ex) {
-            throw new ResourceConflictException("A dispense command already exists for this order", ex);
+
+            throw new ResourceConflictException(
+                    "Unable to create dispense command",
+                    ex);
         }
+
         return new CommandView(command.getId(), command.getCommandToken(), command.getStatus().name());
     }
 
@@ -109,6 +149,15 @@ public class DispenseService implements DispensePort {
                 || !slot.getMachine().getTenantId().equals(slot.getProduct().getTenantId())
                 || !slot.getMachine().getTenantId().equals(order.getTenantId())) {
             throw new ResourceConflictException("Slot product is not active or is outside the tenant scope");
+        }
+        if (order.getProductId() == null || !order.getProductId().equals( slot.getProduct().getId())) {
+            throw new ResourceConflictException(
+                    "Order product does not match slot product");
+        }
+
+        if (slot.getProduct().getVolumePerSprayMl() == null
+                || request.volumeMl().compareTo( slot.getProduct().getVolumePerSprayMl()) != 0) {
+            throw new ResourceConflictException( "Requested volume does not match product configuration");
         }
         if (slot.getCurrentVolumeMl().compareTo(request.volumeMl()) < 0) {
             throw new ResourceConflictException("Slot does not have enough volume");
@@ -134,26 +183,96 @@ public class DispenseService implements DispensePort {
     }
 
     public DispenseCommand getCommand(Long id) {
-        return commandRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Dispense command not found with ID: " + id));
+        DispenseCommand command = commandRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Dispense command not found with ID: " + id));
+
+        validateTenantAccess(command);
+
+        return command;
     }
 
     public DispenseExecution getExecution(Long commandId) {
+        getCommand(commandId);
+
         return executionRepository.findByCommand_Id(commandId)
-                .orElseThrow(() -> new ResourceNotFoundException("Dispense execution not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Dispense execution not found"));
     }
 
-    public void markSent(DispenseCommand command) {
-        if (command.getStatus() != DispenseCommandStatus.PENDING) return;
+    public DispenseCommand claimForDispatch(Long id) {
+
+        DispenseCommandRepository.DispatchCandidate candidate =
+                commandRepository.findDispatchCandidate(id, DispenseCommandStatus.PENDING).orElse(null);
+
+        if (candidate == null) {
+            return null;
+        }
+
+        Machine machine = machineRepository
+                .findByIdForUpdate(candidate.getMachineId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Machine not found"));
+
+        MachineSlot slot = slotRepository
+                .findByIdForUpdate(candidate.getSlotId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Slot not found"));
+
+        Order order = orderRepository
+                .findByIdForUpdate(candidate.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Order not found"));
+
+        DispenseCommand command = commandRepository
+                .findByIdForUpdate(id)
+                .orElse(null);
+
+        if (command == null
+                || command.getStatus()
+                        != DispenseCommandStatus.PENDING) {
+            return null;
+        }
+
+        if (!Order.STATUS_DISPENSING.equals(
+                order.getStatus())) {
+            return null;
+        }
+
+        DispenseRequest request = new DispenseRequest(
+                order.getId(),
+                machine.getId(),
+                slot.getId(),
+                command.getVolumeMl()
+        );
+
+        validateRequest(order, machine, slot, request);
+
         command.setStatus(DispenseCommandStatus.SENT);
-        command.setSentAt(LocalDateTime.now());
-        commandRepository.save(command);
+
+        command.setSentAt(
+                LocalDateTime.now(ZoneOffset.UTC)
+        );
+
+        command.getMachine().getDeviceIdentity();
+        command.getSlot().getId();
+
+        return commandRepository.saveAndFlush(command);
     }
 
-    public void acknowledge(String token) {
+    public void acknowledge(String token, Long machineId) {
+
         DispenseCommand command = findByToken(token);
+
+        if (!command.getMachine().getId().equals(machineId)) {
+            throw new ResourceConflictException(
+                    "Dispense ACK belongs to another machine");
+        }
+
         if (command.getStatus() == DispenseCommandStatus.SENT) {
-            command.setStatus(DispenseCommandStatus.ACKNOWLEDGED);
+            command.setStatus(
+                    DispenseCommandStatus.ACKNOWLEDGED);
+
             commandRepository.save(command);
         }
     }
@@ -163,6 +282,21 @@ public class DispenseService implements DispensePort {
         if (!command.getMachine().getId().equals(notice.machineId())) {
             throw new ResourceConflictException("Dispense result belongs to another machine");
         }
+        if (command.getStatus() == DispenseCommandStatus.PENDING || command.getStatus() == DispenseCommandStatus.CANCELLED) {
+            throw new ResourceConflictException("Command has not been dispatched");
+        }
+        BigDecimal actualVolume = notice.volumeDispensedMl();
+        if (notice.status() == null || actualVolume == null || actualVolume.signum() < 0) {
+            throw new ResourceConflictException( "Invalid dispense result");
+        }
+
+        if (notice.status() == DispenseExecutionStatus.SUCCESS && actualVolume.compareTo(command.getVolumeMl()) != 0) {
+            throw new ResourceConflictException("Dispensed volume does not match requested volume");
+        }
+
+        if (notice.status() == DispenseExecutionStatus.FAILED && actualVolume.signum() != 0) {
+            throw new ResourceConflictException("Failed dispense must report zero volume");
+        }
         DispenseExecution existing = executionRepository.findByCommand_Id(command.getId()).orElse(null);
         if (existing != null && existing.getExecutionStatus() != DispenseExecutionStatus.UNCERTAIN) {
             return existing;
@@ -170,36 +304,98 @@ public class DispenseService implements DispensePort {
         if (existing == null) {
             existing = new DispenseExecution();
             existing.setCommand(command);
-            existing.setRecordedAt(LocalDateTime.now());
+            existing.setRecordedAt(LocalDateTime.now(ZoneOffset.UTC));
         }
         existing.setExecutionStatus(notice.status());
         existing.setErrorCode(notice.errorCode());
-        existing.setHardwareTelemetry(notice.telemetry());
+        existing.setHardwareTelemetry("{\"volumeDispensedMl\":" + actualVolume.toPlainString()+ "}");
         command.setStatus(toCommandStatus(notice.status()));
-        command.setCompletedAt(LocalDateTime.now());
+        command.setCompletedAt(LocalDateTime.now(ZoneOffset.UTC));
         commandRepository.save(command);
         return executionRepository.save(existing);
     }
 
     public void markUncertain(DispenseCommand command) {
-        if (command.getStatus() == DispenseCommandStatus.PENDING
-                || command.getStatus() == DispenseCommandStatus.SENT
-                || command.getStatus() == DispenseCommandStatus.ACKNOWLEDGED) {
-            command.setStatus(DispenseCommandStatus.UNCERTAIN);
-            commandRepository.save(command);
-            if (executionRepository.findByCommand_Id(command.getId()).isEmpty()) {
-                DispenseExecution execution = new DispenseExecution();
-                execution.setCommand(command);
-                execution.setExecutionStatus(DispenseExecutionStatus.UNCERTAIN);
-                execution.setRecordedAt(LocalDateTime.now());
-                executionRepository.save(execution);
-            }
+        DispenseCommand locked =
+                commandRepository.findByIdForUpdate(
+                        command.getId()
+                ).orElse(null);
+
+        if (locked == null) {
+            return;
+        }
+        if (locked.getStatus() == DispenseCommandStatus.SENT
+                || locked.getStatus()
+                        == DispenseCommandStatus.ACKNOWLEDGED) {
+
+            locked.setStatus(
+                    DispenseCommandStatus.UNCERTAIN
+            );
+
+            locked.setCompletedAt(
+                    LocalDateTime.now(ZoneOffset.UTC)
+            );
+
+            commandRepository.save(locked);
         }
     }
 
+    public void cancelExpiredPending(Long id,LocalDateTime cutoff)
+    {
+        DispenseCommand command = commandRepository.findByIdForUpdate(id)
+                .orElse(null);
+
+        if (command == null
+                || command.getStatus() != DispenseCommandStatus.PENDING
+                || command.getCreatedAt() == null
+                || command.getCreatedAt().isAfter(cutoff)) {
+            return;
+        }
+
+        command.setStatus(
+                DispenseCommandStatus.CANCELLED);
+
+        command.setCompletedAt(
+                LocalDateTime.now(ZoneOffset.UTC));
+
+        commandRepository.save(command);
+    }
+
+    public void markTimedOut(Long id,LocalDateTime cutoff)
+    {
+        DispenseCommand command =
+                commandRepository.findByIdForUpdate(id)
+                        .orElse(null);
+        if (command == null) {
+            return;
+        }
+        boolean waitingForResult =
+                command.getStatus()
+                        == DispenseCommandStatus.SENT
+                || command.getStatus()
+                        == DispenseCommandStatus.ACKNOWLEDGED;
+        if (!waitingForResult
+                || command.getSentAt() == null
+                || command.getSentAt().isAfter(cutoff)) {
+            return;
+        }
+        command.setStatus(
+                DispenseCommandStatus.UNCERTAIN
+        );
+        command.setCompletedAt(
+                LocalDateTime.now(ZoneOffset.UTC)
+        );
+
+        commandRepository.save(command);
+    }
+
     private DispenseCommand findByToken(String token) {
-        return commandRepository.findByCommandToken(token)
-                .orElseThrow(() -> new ResourceNotFoundException("Dispense command not found"));
+        return commandRepository.findByTokenForUpdate(token)
+                .orElseThrow(
+                        () -> new ResourceNotFoundException(
+                                "Dispense command not found"
+                        )
+                );
     }
 
     private DispenseCommandStatus toCommandStatus(DispenseExecutionStatus status) {
@@ -208,5 +404,20 @@ public class DispenseService implements DispensePort {
             case FAILED -> DispenseCommandStatus.FAILED;
             case UNCERTAIN -> DispenseCommandStatus.UNCERTAIN;
         };
+    }
+
+    private void validateTenantAccess(DispenseCommand command) {
+        CurrentUserPrincipal current = currentUserService.getCurrentUser();
+
+        if (current.isPlatformSuperAdmin()) {
+            return;
+        }
+
+        if (current.tenantId() == null
+                || !current.tenantId().equals(
+                        command.getMachine().getTenantId())) {
+            throw new ResourceNotFoundException(
+                    "Dispense command not found");
+        }
     }
 }

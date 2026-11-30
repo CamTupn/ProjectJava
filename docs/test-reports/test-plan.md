@@ -264,3 +264,158 @@ TASK-022 verifies MQTT transport and message routing.
 Physical dispensing, payment processing, order lifecycle, inventory deduction and monitoring business updates require separate cross-module integration tests.
 
 Real broker tests must run in an isolated development environment without physical dispensing hardware.
+
+---
+
+## TASK-023 — Kiosk Dispense Control Test Plan
+
+### Testing objectives
+
+- Verify dispense command creation and validation.
+- Verify command lifecycle transitions.
+- Verify dispatch eligibility and timeout handling.
+- Verify tenant isolation and role-based authorization.
+- Verify idempotent command and execution processing.
+- Verify database transaction consistency.
+- Verify concurrent command creation and worker claim protection.
+- Verify real MQTT communication between dispense services and simulated devices.
+- Ensure existing backend functionality remains unaffected.
+
+### Testing environment
+
+| Component | Configuration |
+|---|---|
+| Backend | Spring Boot |
+| Database | MySQL — scentstation_test |
+| MQTT broker | Eclipse Mosquitto |
+| MQTT client | Eclipse Paho |
+| Protocol | MQTT 3.1.1 |
+| Broker address | tcp://127.0.0.1:1883 |
+| Testing framework | JUnit, Mockito, Spring Boot Test |
+| Build tool | Maven Wrapper |
+| Infrastructure | Docker |
+
+### Functional test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| DSP-01 | Create a valid dispense command | Command persisted successfully |
+| DSP-02 | Create a command for an invalid order | Request rejected |
+| DSP-03 | Create duplicate commands for one order | Duplicate command prevented |
+| DSP-04 | Create conflicting commands for one slot | Conflicting command prevented |
+| DSP-05 | Request an invalid dispensing volume | Request rejected |
+| DSP-06 | Request dispensing with insufficient stock | Request rejected |
+| DSP-07 | Request dispensing on an unavailable machine | Request rejected |
+| DSP-08 | Dispatch before order enters DISPENSING | Command not published |
+| DSP-09 | Dispatch an eligible pending command | Command claimed and marked SENT |
+| DSP-10 | Claim an already sent command | Claim rejected |
+| DSP-11 | Process device acknowledgement | Command acknowledgement recorded |
+| DSP-12 | Process successful device result | Successful execution recorded |
+| DSP-13 | Process failed device result | Failed execution recorded |
+| DSP-14 | Process duplicate device result | No duplicate execution created |
+| DSP-15 | Detect an unresolved sent command timeout | Command marked UNCERTAIN |
+| DSP-16 | Detect an expired pending command | Command cancelled |
+| DSP-17 | Scan a recent pending command | Command remains unchanged |
+
+### Security test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| DSP-SEC-01 | Access without authentication | Access denied |
+| DSP-SEC-02 | Access with an unauthorized role | Access denied |
+| DSP-SEC-03 | Access with an authorized role | Access granted |
+| DSP-SEC-04 | Access another tenant's command | Cross-tenant access prevented |
+
+### Database and concurrency test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| DSP-DB-01 | Persist valid dispense command | Database record created |
+| DSP-DB-02 | Record dispense execution | Execution persisted |
+| DSP-DB-03 | Repeat execution processing | Duplicate execution prevented |
+| DSP-DB-04 | Trigger transaction failure | Changes rolled back |
+| DSP-DB-05 | Concurrent command creation for one order | Only one command created |
+| DSP-DB-06 | Concurrent command creation for one slot | Conflicting active commands prevented |
+| DSP-DB-07 | Concurrent worker claim of one command | Only one worker claims the command |
+
+### Real MQTT integration scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| DSP-MQTT-01 | Publish command and receive ACK and SUCCESS result | Successful execution recorded |
+| DSP-MQTT-02 | Receive duplicate device result | Execution remains idempotent |
+| DSP-MQTT-03 | Receive FAILED result | Failed execution recorded |
+
+### Automated test classes
+
+| Test class | Purpose |
+|---|---|
+| DispenseServiceTest | Verify command validation, lifecycle and result processing |
+| DispenseDispatchWorkerTest | Verify dispatch eligibility and worker behavior |
+| DispenseTimeoutJobTest | Verify timeout and pending expiration processing |
+| DispenseControllerSecurityTest | Verify endpoint authorization |
+| DispenseIntegrationTest | Verify MySQL persistence, transactions and concurrency |
+| DispenseMqttIntegrationTest | Verify dispense processing through a real MQTT broker |
+
+### Test execution
+
+Run commands from the backend directory.
+
+Targeted dispense tests:
+
+```powershell
+.\mvnw.cmd "-Dtest=DispenseServiceTest,DispenseDispatchWorkerTest,DispenseTimeoutJobTest,DispenseControllerSecurityTest,DispenseIntegrationTest" test
+```
+
+Real MQTT dispense integration:
+
+```powershell
+.\mvnw.cmd "-Dtest=DispenseMqttIntegrationTest" test
+```
+
+Final regression:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+### Test prerequisites
+
+- MySQL test database is available.
+- Test database schema matches the current backend entities.
+- Mosquitto broker is running.
+- Backend and simulated device MQTT credentials are configured.
+- Required database and MQTT integration environment variables are available.
+- Integration tests use the isolated scentstation_test database.
+- Background dispense scheduling is disabled in the integration test profile.
+
+Required environment variables include:
+
+- RUN_INTEGRATION_TESTS=true
+- MQTT_INTEGRATION_TEST=true
+- TEST_DB_PASSWORD
+- TEST_JWT_SECRET
+- MQTT_BROKER_URL
+- MQTT_PASSWORD
+- MQTT_DEVICE_PASSWORD
+
+MQTT_ENABLED=false remains the baseline configuration for ordinary regression contexts. Dedicated real MQTT tests must explicitly enable or establish the required MQTT connections.
+
+### Acceptance criteria
+
+- All targeted dispense tests pass.
+- Database integration tests execute without being skipped.
+- Concurrent command creation does not violate business constraints.
+- Concurrent worker claims do not dispatch the same command twice.
+- Duplicate device results do not create duplicate executions.
+- Real MQTT dispense integration tests pass.
+- Full backend regression completes with zero failures, errors and skipped tests.
+- No database passwords or MQTT credentials are committed to Git.
+
+### Scope limitations
+
+TASK-023 verifies dispense control independently and through the existing MQTT communication module.
+
+Complete payment, order, inventory and monitoring workflows require subsequent cross-module integration testing.
+
+Physical dispensing hardware is excluded from the current test scope.

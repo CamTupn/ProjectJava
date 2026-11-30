@@ -30,7 +30,7 @@ class DispenseControllerSecurityTest {
     void technicianCanReadDispenseCommands() throws Exception {
         when(dispenseService.findCommands(null, null)).thenReturn(List.of());
 
-        mockMvc.perform(get("/api/v1/dispense/commands")
+        mockMvc.perform(get("/api/v1/dispense-commands")
                         .with(user("technician").roles("TECHNICIAN")))
                 .andExpect(status().isOk());
 
@@ -39,7 +39,7 @@ class DispenseControllerSecurityTest {
 
     @Test
     void inventoryStaffCannotReadDispenseCommands() throws Exception {
-        mockMvc.perform(get("/api/v1/dispense/commands")
+        mockMvc.perform(get("/api/v1/dispense-commands")
                         .with(user("inventory").roles("INVENTORY_STAFF")))
                 .andExpect(status().isForbidden());
 
