@@ -76,8 +76,10 @@ public class SecurityConfig {
                 ).permitAll()
 
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-
+                .requestMatchers(HttpMethod.POST, "/api/v1/kiosk/orders/*/payments").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/kiosk/orders/*/payments").permitAll()
                 .anyRequest().authenticated()
+
             )
 
             // Add JWT filter before username/password filter

@@ -1176,3 +1176,164 @@ Final results:
 The dispense control module is ready for subsequent Sprint 5 payment, order and inventory integration.
 
 See [TASK-023 implementation documentation](../tasks/TASK-023.md) for implementation details.
+
+---
+
+## TASK-024 — Payment Integration Test Report
+
+### Test execution summary
+
+| Item | Information |
+|---|---|
+| Task | TASK-024 |
+| Module | Payment Integration |
+| Sprint | Sprint 5 |
+| Integration branch | feature/sprint5-backend-integration |
+| Test database | scentstation_test |
+| Payment provider | MOCK |
+| Test completion date | December 3, 2026 |
+| Automated test result | PASS |
+
+### Automated test results
+
+| Test suite | Tests | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| PaymentIntegrationTest | 6 | 6 | 0 | 0 | 0 |
+| Final backend regression | 536 | 536 | 0 | 0 | 0 |
+
+The payment integration tests are included in the final regression total and must not be counted twice.
+
+### Manual API verification — Postman
+
+| Test scenario | Expected | Actual | Result |
+|---|---|---|---|
+| Retrieve payment list | 200 | 200 | PASS |
+| Retrieve valid payment details | 200 | 200 | PASS |
+| Filter payments by order ID | 200 | 200 | PASS |
+| Filter payments by status | 200 | 200 | PASS |
+| Retrieve nonexistent payment | 404 | 404 | PASS |
+| Operations Manager reads payments | 200 | 200 | PASS |
+| Technician reads payments | 403 | 403 | PASS |
+| Inventory Staff reads payments | 403 | 403 | PASS |
+| Management request without JWT | 401 | 401 | PASS |
+| Kiosk request without valid order token | 404 | 404 | PASS |
+
+These results summarize the manual API verification recorded during TASK-024 development. They do not represent a complete end-to-end Kiosk payment workflow.
+
+### Database integration verification
+
+The PaymentIntegrationTest suite was executed against the isolated MySQL integration database.
+
+```text
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+```
+
+Result: 6/6 tests passed.
+
+The individual test method results are not reproduced in this report because the complete Surefire XML breakdown has not been attached.
+
+### Issues encountered and resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| LazyInitializationException when accessing Payment–Order information | Corrected transaction and data retrieval handling | Resolved |
+| Management callback tenant validation | Added processManagementCallback handling | Resolved |
+| Payment integration database configuration | Used isolated MySQL test database | Resolved |
+| Payment endpoint authorization | Updated Kiosk and management security handling | Resolved |
+| HTTP 500 during payment access verification | Corrected payment data access handling | Resolved |
+
+### Security implementation verification
+
+The current implementation includes:
+
+- JWT authentication for management endpoints.
+- Role-based access control.
+- Tenant-scoped payment access.
+- HMAC-SHA256 Kiosk order tokens.
+- Order-specific token validation.
+- Token expiration after 24 hours.
+- Minimum Kiosk secret length of 32 UTF-8 bytes.
+- Constant-time token signature comparison.
+- Mock callback restricted to the demo profile.
+- Validation of supported callback statuses and gateway transaction ID requirements.
+
+The MOCK provider is not a real payment gateway. Its signature request field is not cryptographically verified.
+
+### Final regression evidence
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+Recorded Maven execution summary:
+
+```text
+Tests run: 536, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 01:14 min
+Finished at: 2026-12-03T03:18:24+07:00
+```
+
+### Regression comparison
+
+| Development milestone | Tests passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Sprint 4 final regression | 341 | 0 | 0 | 0 |
+| Account Management | 420 | 0 | 0 | 0 |
+| TASK-022 MQTT Communication | 437 | 0 | 0 | 0 |
+| TASK-023 Dispense Control | 506 | 0 | 0 | 0 |
+| TASK-024 Payment Integration | 536 | 0 | 0 | 0 |
+
+The final TASK-024 regression contains 30 more tests than the TASK-023 baseline.
+
+### Acceptance criteria evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Payment module implementation | Implemented |
+| Management Payment API | PASS — recorded API scenarios |
+| Management role authorization | PASS — recorded API scenarios |
+| Invalid Kiosk token rejection | PASS — recorded API scenario |
+| Payment callback validation | Implemented; individual test evidence not reproduced |
+| Payment callback idempotency | Implemented; individual test evidence not reproduced |
+| Payment database integration | PASS — 6/6 |
+| Full backend regression | PASS — 536/536 |
+| Real payment gateway integration | Out of scope |
+| Complete Kiosk payment workflow | Pending TASK-025 |
+| Payment-to-Dispense orchestration | Pending TASK-025 |
+| Inventory deduction | Pending TASK-026 |
+| Final Git credential review | Pending final commit review |
+
+### Limitations
+
+- Payment processing uses a simulated MOCK provider.
+- No real financial transaction is executed.
+- Real gateway signature verification is not implemented.
+- Callback paidAt is not trusted as the successful payment timestamp; the backend generates its own UTC timestamp.
+- Full Order–Payment–Dispense–Inventory integration has not been verified.
+- Dedicated concurrent payment creation and callback verification require individual test evidence before being reported as passed.
+- A successful regression does not imply 100% code coverage.
+- Test results were recorded from the development environment; Maven was not rerun during documentation preparation.
+
+### Conclusion
+
+TASK-024 successfully completed the recorded Payment API verification, database integration testing and final backend regression.
+
+Final results:
+
+- Payment integration tests: 6/6 passed.
+- Full backend regression: 536/536 passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+- Build: SUCCESS.
+
+The Payment module is ready for subsequent integration with the Order and Dispense workflow in TASK-025.
+
+See [TASK-024 implementation documentation](../tasks/TASK-024.md) for implementation details.

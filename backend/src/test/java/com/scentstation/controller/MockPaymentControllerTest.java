@@ -29,7 +29,7 @@ class MockPaymentControllerTest {
 
     @Test
     void technicianCannotInvokeMockCallback() throws Exception {
-        mockMvc.perform(post("/api/v1/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/mock/callback")
                         .with(user("tech").roles("TECHNICIAN"))
                         .contentType("application/json")
                         .content("{}"))
@@ -38,7 +38,7 @@ class MockPaymentControllerTest {
 
     @Test
     void unauthenticatedMockCallbackIsRejected() throws Exception {
-        mockMvc.perform(post("/api/v1/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/mock/callback")
                         .contentType("application/json")
                         .content("{}"))
                 .andExpect(status().isUnauthorized());

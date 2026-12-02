@@ -8,7 +8,9 @@
 **Format:** HTTPS + REST/JSON
 **Backend:** Java 21 + Spring Boot 3.5.x
 **Database:** MySQL 8.4
-**Related tasks:** TASK-002, TASK-003, TASK-004, TASK-006
+**Related tasks:** TASK-002, TASK-003, TASK-004, TASK-006, TASK-024
+
+**Implementation update:** TASK-024 (Sprint 5). Section 10 takes precedence over earlier draft conventions for Payment; other modules retain their existing implementation/design status.
 
 > This document is the API contract draft for TASK-005. Endpoint names and payloads are designed from the current SRS and system architecture. The final field names, identifiers and enum values must be reconciled with TASK-004 (ERD/Data Dictionary) before implementation.
 
@@ -53,6 +55,8 @@ Authorization: Bearer <access-token>
 Device endpoints use device authentication appropriate to the IoT deployment. Device credentials/secrets must never be exposed to the kiosk frontend.
 
 ### 1.4 Common response envelope
+
+The following is the original draft convention. Implemented Payment success responses are raw DTOs or arrays (Section 10).
 
 Success:
 
@@ -107,7 +111,7 @@ Recommended response:
 
 The API uses opaque resource identifiers such as `Id`, `productId`, `machineId`, `slotId`, `orderId`, `paymentId`, `commandId` and `maintenanceId`.
 
-IDs are represented as opaque strings in JSON to avoid JavaScript precision issues. Database PK/FK columns use BIGINT UNSIGNED internally; the backend maps those keys to API identifiers. Prefixes such as `ord_001` are illustrative public IDs, not literal database BIGINT values. The implementation must choose and document one public-ID format consistently.
+In the original draft, IDs are represented as opaque strings in JSON to avoid JavaScript precision issues. Database PK/FK columns use BIGINT UNSIGNED internally; the backend maps those keys to API identifiers. Prefixes such as `ord_001` are illustrative public IDs, not literal database BIGINT values. The implementation must choose and document one public-ID format consistently. Implemented Payment uses numeric Long IDs (Section 10).
 
 ---
 
@@ -116,7 +120,7 @@ IDs are represented as opaque strings in JSON to avoid JavaScript precision issu
 | Role | Code | Scope |
 |---|---|---|
 | Platform Super Admin | `PLATFORM_SUPER_ADMIN` | Entire platform |
-| Brand Admin | `BRAND_ADMINB` | Assigned tenant(s) |
+| Brand Admin | `BRAND_ADMIN` | Assigned tenant(s) |
 | Operations Manager | `OPERATIONS_MANAGER` | Assigned operational scope |
 | Technician | `TECHNICIAN` | Assigned operational scope |
 | Inventory Staff | `INVENTORY_STAFF` | Assigned inventory/brand scope |
@@ -158,9 +162,11 @@ Tenant isolation is mandatory: a user belonging to one brand must not read or mo
 | Customer Catalog | GET | `/kiosks/{machineId}/products` | Public |
 | Orders | POST | `/orders` | PUBLIC_KIOSK |
 | Orders | GET | `/orders/{orderId}` | PUBLIC_KIOSK / scoped staff |
-| Payments | POST | `/payments/callback` | PAYMENT_PROVIDER / simulator |
-| Payments | POST | `/orders/{orderId}/payment-sessions` | PUBLIC_KIOSK bound to order session |
-| Payments | GET | `/orders/{orderId}/payments` | PUBLIC_KIOSK bound to order session / scoped staff |
+| Payments | POST | `/kiosk/orders/{orderId}/payments` | Order token |
+| Payments | GET | `/kiosk/orders/{orderId}/payments` | Order token |
+| Payments | GET | `/payments` | PLATFORM_SUPER_ADMIN / BRAND_ADMIN / OPERATIONS_MANAGER |
+| Payments | GET | `/payments/{id}` | PLATFORM_SUPER_ADMIN / BRAND_ADMIN / OPERATIONS_MANAGER |
+| Payments | POST | `/payments/mock/callback` | PLATFORM_SUPER_ADMIN / BRAND_ADMIN; demo profile only |
 | Dispensing | GET | `/orders/{orderId}/dispensing` | PUBLIC_KIOSK / scoped staff |
 | Dispensing | Internal workflow | Create command only after verified payment and safety re-check | Backend service only; not a public endpoint |
 | Device | POST | `/devices/heartbeat` | KIOSK_DEVICE |
@@ -738,7 +744,7 @@ The backend must verify:
 - Inventory must be sufficient.
 - Server determines the payable amount; client-provided price is not trusted.
 - Server stores product/price snapshot.
--  A new order is initially `PENDING_PAYMENT`. Payment QR/session data is created only by `POST /api/v1/orders/{orderId}/payment-sessions`; this endpoint does not create a payment session.
+-  A new order is initially `PENDING_PAYMENT`. Payment attempts are created separately by `POST /api/v1/kiosk/orders/{orderId}/payments` with an order token; the order creation contract remains subject to TASK-025.
 - The order is bound to exactly one machine and slot.
 
 ### Response `201 Created`
@@ -808,87 +814,89 @@ The backend must verify:
 
 ---
 
-# 10. Payment Module
+# 10. Payment Module — implemented TASK-024
 
-## 10.1 Payment Callback / Webhook
+> MVP simulated payments only. No real gateway, signed provider webhook, QR payload or refund API is implemented by this module. Payment emits `PaymentNotice`; order transitions, dispensing and inventory integration are separate tasks.
 
-### `POST /api/v1/payments/callback`
+## 10.1 Create kiosk payment
 
-**Access:** `PAYMENT_PROVIDER` / payment simulator
+`POST /api/v1/kiosk/orders/{orderId}/payments`
 
-> This endpoint is not a customer endpoint.
+**Access:** public kiosk with `X-Order-Token`; no JWT required. No request body or `Idempotency-Key` header required.
 
-### Request
+- `orderId` is a positive numeric Long identifier.
+- Amount and currency come from the stored Order. Creation requires an unpaid, unexpired `PENDING_PAYMENT` order.
+- An existing PENDING attempt is returned rather than creating another pending attempt.
+- HTTP 201 returns a raw `PaymentResponse`, including when a pending attempt is reused.
+
+Illustrative response:
 
 ```json
 {
-  "providerReference": "PAY-20261015-0001",
-  "orderId": "order_001",
-  "amount": "15000.00",
+  "id": 12,
+  "orderId": 10,
+  "paymentRef": "MOCK-example-reference",
+  "provider": "MOCK",
+  "amount": 15000.00,
+  "currency": "VND",
+  "status": "PENDING",
+  "gatewayTransactionId": null,
+  "paidAt": null,
+  "createdAt": "2026-12-03T01:00:00"
+}
+```
+
+## 10.2 List kiosk payments
+
+`GET /api/v1/kiosk/orders/{orderId}/payments?status=SUCCESS`
+
+**Access:** same order token requirement. `status` is optional and uses `PaymentStatus` enum values. HTTP 200 returns a raw JSON array of PaymentResponse objects; no pagination or envelope. Missing/inaccessible order or invalid token returns 404.
+
+## 10.3 Management payment queries
+
+- `GET /api/v1/payments?orderId=10&status=SUCCESS` — optional filters; HTTP 200 array.
+- `GET /api/v1/payments/{id}` — HTTP 200 single PaymentResponse.
+
+Bearer JWT required. PLATFORM_SUPER_ADMIN has global scope; BRAND_ADMIN and OPERATIONS_MANAGER have own-tenant scope. TECHNICIAN and INVENTORY_STAFF are denied. Cross-tenant detail returns 404; list results exclude other tenants.
+
+## 10.4 Mock callback
+
+`POST /api/v1/payments/mock/callback`
+
+**Access:** Bearer JWT, PLATFORM_SUPER_ADMIN globally or BRAND_ADMIN within own tenant; controller enabled only with Spring profile `demo`.
+
+```json
+{
+  "providerReference": "MOCK-example-reference",
+  "orderId": 10,
+  "amount": 15000.00,
   "currency": "VND",
   "status": "SUCCESS",
-  "paidAt": "2026-10-15T13:05:20Z",
-  "signature": "<provider-signature>"
+  "gatewayTransactionId": "GW-EXAMPLE-001"
 }
 ```
 
-### Validation
+`providerReference` must match the returned `paymentRef`. Reference and currency must be nonblank; orderId positive; amount nonnegative. Status is normalized by the mock adapter and must be SUCCESS or FAILED. SUCCESS requires a nonblank gatewayTransactionId. The optional legacy DTO fields `paidAt` and `signature` are not trusted or verified by the mock adapter; it generates the SUCCESS timestamp in UTC. This is not a production webhook.
 
-- Provider/device source must be authenticated.
-- Signature must be verified according to provider integration.
-- `orderId` must exist.
-- Callback amount must equal the order amount.
-- Callback currency must match the order currency.
-- Transaction/provider reference must be valid.
-- Duplicate callbacks must be idempotent.
-- Expired/terminal orders must not trigger unintended dispensing.
+The service checks payment/order association, amount, currency, tenant scope and gateway transaction ID reuse. Terminal payment callbacks do not overwrite the stored result or emit a new event. HTTP 200 returns the raw PaymentResponse (no `idempotent` response field). Late payment handling must be reconciled with TASK-025; payment success is not permission to spray.
 
-### Response `200 OK`
+## 10.5 Token and response conventions
 
-```json
-{
-  "success": true,
-  "data": {
-    "paymentId": "pay_001",
-    "orderId": "order_001",
-    "status": "SUCCESS",
-    "idempotent": false
-  },
-  "message": "Payment processed"
-}
-```
+`X-Order-Token` uses HMAC-SHA256, bound to orderId, with a 24-hour lifetime from issuance. The token format is `orderId.expiresAt.signature` (epoch seconds and Base64URL signature). `app.kiosk.token-secret` must contain at least 32 UTF-8 bytes. Missing configuration fails closed; token issuance belongs to the order workflow. Invalid, missing, expired or mismatched tokens return 404. Do not log or expose secrets. Token validity does not extend the order payment deadline.
 
-### Errors
+PaymentResponse uses numeric Long IDs, BigDecimal JSON numbers and LocalDateTime timestamps without timezone suffix. `gatewayTransactionId` and `paidAt` may be null. No QR payload, callback signature, raw provider payload or pagination metadata is returned.
 
-- `400 INVALID_CALLBACK`
-- `401 INVALID_PAYMENT_SIGNATURE`
-- `404 ORDER_NOT_FOUND`
-- `409 PAYMENT_AMOUNT_MISMATCH`
-- `409 ORDER_ALREADY_PROCESSED`
+| HTTP | Meaning |
+|---|---|
+| 200 | List/detail/callback successful |
+| 201 | Kiosk payment creation or pending attempt reuse |
+| 400 | Invalid callback input |
+| 401 | Missing/invalid authentication on protected routes |
+| 403 | Insufficient role |
+| 404 | Missing or out-of-scope resource; invalid kiosk token |
+| 409 | Payment/order conflict, amount/currency mismatch or reused gateway transaction ID |
 
----
-
-## 10.2 Get Order Payment
-
-### `GET /api/v1/orders/{orderId}/payment`
-
-**Access:** Customer/order owner or authorized staff.
-
-### Response
-
-```json
-{
-  "success": true,
-  "data": {
-    "paymentId": "pay_001",
-    "orderId": "order_001",
-    "providerReference": "PAY-20261015-0001",
-    "amount": "15000.00",
-    "currency": "VND",
-    "status": "SUCCESS"
-  }
-}
-```
+Do not rely on draft symbolic error codes as implemented response fields. See [TASK-024](../tasks/TASK-024.md) and [test report](../test-reports/test-report.md) for verification scope.
 
 ---
 
@@ -1521,11 +1529,9 @@ The backend must reject cross-tenant access even if the caller knows the resourc
 
 ## 19.2 Payment
 
-The kiosk must never be allowed to mark an order as paid.
+Kiosk clients cannot mark orders paid. The mock callback is restricted to authorized administrators in the demo profile. Payment creation derives amount and currency from Order; callback validates association, amount, currency and gateway transaction identity. Repeated terminal callbacks are idempotent. TASK-024 publishes PaymentNotice without directly updating orders, creating commands or deducting inventory. TASK-025 must handle late payment and order transitions safely.
 
-Only a verified payment callback/provider or approved simulator can transition payment to success.
-
-Duplicate payment callbacks must be idempotent.
+---
 
 ## 19.3 Dispensing
 
@@ -1594,12 +1600,20 @@ REVIEW
 
 ## 20.2 Payment
 
+Implemented PaymentStatus enum:
+
 ```text
 PENDING
 SUCCESS
 FAILED
+CANCELLED
 EXPIRED
+REFUNDED
 ```
+
+Mock callbacks accept only SUCCESS and FAILED. Other enum values do not imply an implemented cancellation, expiration or refund endpoint.
+
+---
 
 ## 20.3 Dispensing Command
 
@@ -1640,93 +1654,45 @@ ERROR
 
 # 21. Core Payment-to-Dispensing Example
 
-### Step 1 — Kiosk creates order
+> Payment API below is implemented in TASK-024. The complete order-to-device workflow is an integration target, not a verified end-to-end result.
+
+### Step 1 — Obtain order and order token
+
+TASK-025 provides the order creation workflow. Assume an existing unexpired PENDING_PAYMENT order with numeric ID 10 and its issued token.
+
+### Step 2 — Create payment attempt
 
 ```http
-POST /api/v1/orders
+POST /api/v1/kiosk/orders/10/payments
+X-Order-Token: <order-token>
 ```
 
-```json
-{
-  "machineId": "machine_001",
-  "slotId": "slot_001",
-  "productId": "prod_001"
-}
-```
+Use the returned paymentRef, amount and currency in the mock callback.
 
-Response:
-
-```json
-{
-  "success": true,
-  "data": {
-    "orderId": "order_001",
-    "amount": "15000.00",
-    "status": "PENDING_PAYMENT",
-    "expiresAt": "2026-10-15T13:10:00Z"
-  }
-}
-```
-
-### Step 2 — Payment provider sends callback
+### Step 3 — Authorized demo callback
 
 ```http
-POST /api/v1/payments/callback
+POST /api/v1/payments/mock/callback
+Authorization: Bearer <admin-jwt>
+Content-Type: application/json
 ```
 
 ```json
 {
-  "providerReference": "PAY-001",
-  "orderId": "order_001",
-  "amount": "15000.00",
+  "providerReference": "MOCK-example-reference",
+  "orderId": 10,
+  "amount": 15000.00,
   "currency": "VND",
   "status": "SUCCESS",
-  "signature": "<signature>"
+  "gatewayTransactionId": "GW-EXAMPLE-001"
 }
 ```
 
-### Step 3 — Backend verifies payment
+PaymentService persists the payment and publishes PaymentNotice. Repeating a terminal callback does not publish another event.
 
-Backend changes the payment/order state and creates the controlled dispensing workflow.
+### Steps 4–6 — Cross-module integration target
 
-### Step 4 — Backend sends unique command
-
-The internal dispensing service creates:
-
-```json
-{
-  "commandId": "cmd_001",
-  "orderId": "order_001",
-  "machineId": "machine_001",
-  "slotId": "slot_001",
-  "expiresAt": "2026-10-15T13:06:30Z"
-}
-```
-
-The command is delivered through MQTT to the correct device.
-
-### Step 5 — Device responds
-
-```json
-{
-  "eventId": "evt_001",
-  "eventType": "DISPENSING_RESULT",
-  "commandId": "cmd_001",
-  "machineId": "machine_001",
-  "slotId": "slot_001",
-  "result": "SUCCESS",
-  "errorCode": null
-}
-```
-
-### Step 6 — Backend finalizes transaction
-
-Backend updates:
-
-- dispensing result;
-- order status;
-- inventory only after confirmed success;
-- audit log.
+The order workflow consumes the verified payment notice, checks order eligibility and machine/slot safety, and coordinates a unique dispensing command. MQTT dispatch and device result processing follow the [MQTT message contract](../../iot/protocol/mqtt-message-contract.md). Only confirmed successful dispensing permits inventory deduction and order completion. An uncertain result requires REVIEW, not an automatic second spray.
 
 ---
 
@@ -1768,7 +1734,7 @@ The device/gateway must reject expired commands, wrong-device commands, unsafe c
 | `/machines/*` | SRS-MACH-001, SRS-MACH-002 |
 | `/kiosks/{machineId}/products` | SRS-ORDER-001 |
 | `/orders/*` | SRS-ORDER-001 |
-| `/payments/*` | SRS-PAY-001 |
+| `/payments/*`, `/kiosk/orders/{orderId}/payments` | SRS-PAY-001 |
 | `/orders/{orderId}/dispensing` | SRS-DISP-001, SRS-DISP-002 |
 | `/devices/heartbeat` | SRS-IOT-001 |
 | `/devices/events` | SRS-IOT-002 |
@@ -1810,7 +1776,7 @@ The API contract must use the same terminology and state transitions as the paym
 In particular:
 
 1. `POST /orders` creates `PENDING_PAYMENT`.
-2. Payment callback changes payment/order state only after verification.
+2. Payment callback changes payment state after verification; the order workflow consumes PaymentNotice separately.
 3. Successful payment starts the controlled dispensing workflow.
 4. A unique `commandId` is generated.
 5. MQTT command targets exactly one machine and slot.
@@ -1868,7 +1834,7 @@ These decisions should be recorded in the relevant GitHub Issue before the API i
 
 # 28. Reconciliation Notes and Additional MVP Endpoints (v0.2)
 
-This section resolves remaining contract gaps against the current TASK-004 Data Dictionary proposal. If any earlier example conflicts with this section, use this section as the proposed canonical contract until the team approves it. This document is still a draft; do not treat it as an implementation guarantee.
+This section resolves remaining contract gaps against the current TASK-004 Data Dictionary proposal. If earlier draft examples conflict with this section, use this section as the proposed canonical contract. Implemented module contracts (including Section 10 for TASK-024) take precedence over draft conventions. This document is still a draft; do not treat it as an implementation guarantee.
 
 ## 28.1 Canonical entity and field mapping
 
@@ -1890,9 +1856,9 @@ This section resolves remaining contract gaps against the current TASK-004 Data 
 
 ## 28.2 Idempotency and decimal conventions
 
-For `POST /orders`, `POST /orders/{orderId}/payment-sessions`, `POST /inventory/refills`, `POST /inventory/adjustments`, and internal dispense-command creation, clients/services must supply or derive an `Idempotency-Key` unique to one logical operation. Reusing the same key with the same request returns the original result; reusing it with a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. This mechanism supplements but does not replace the unique command token and device-side duplicate-command protection.
+For `POST /orders`, `POST /inventory/refills`, `POST /inventory/adjustments`, and internal dispense-command creation, clients/services must supply or derive an `Idempotency-Key` unique to one logical operation. Reusing the same key with the same request returns the original result; reusing it with a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. This mechanism supplements but does not replace the unique command token and device-side duplicate-command protection.
 
-Money and measured volumes are decimal strings in JSON. Examples: `"price": "15000.00"`, `"amount": "15000.00"`, `"volumePerSprayMl": "0.10"`. The backend stores values using MySQL DECIMAL fields and must not use binary floating point for monetary calculations.
+For draft modules, money and measured volumes are proposed as decimal strings in JSON. Implemented Payment uses BigDecimal JSON numbers and does not require an Idempotency-Key header; see Section 10. Examples: `"price": "15000.00"`, `"amount": "15000.00"`, `"volumePerSprayMl": "0.10"`. The backend stores values using MySQL DECIMAL fields and must not use binary floating point for monetary calculations.
 
 ## 28.3 List orders
 
@@ -1906,44 +1872,15 @@ Money and measured volumes are decimal strings in JSON. Examples: `"price": "150
 
 **Errors:** `401 UNAUTHORIZED`, `403 TENANT_ACCESS_DENIED`, `400 VALIDATION_ERROR`.
 
-## 28.4 Create a payment session
+## 28.4 Create a payment attempt — implemented TASK-024
 
-### `POST /api/v1/orders/{orderId}/payment-sessions`
+`POST /api/v1/kiosk/orders/{orderId}/payments` with `X-Order-Token`, no body. HTTP 201 raw PaymentResponse. Existing pending attempt is reused. See Section 10.1 for the complete contract.
 
-**Access:** authenticated kiosk/order session or `PUBLIC_KIOSK` bound to the order's machine/session. Require `Idempotency-Key`.
+## 28.5 List payment attempts — implemented TASK-024
 
-**Purpose:** creates a payment attempt and returns the QR/payment payload. The backend must calculate amount/currency from the order, not trust the client.
+`GET /api/v1/kiosk/orders/{orderId}/payments?status=SUCCESS` with `X-Order-Token`; optional status filter. Management queries use `GET /api/v1/payments` and `GET /api/v1/payments/{id}` with Bearer JWT. See Sections 10.2–10.3.
 
-**Response `201 Created` example:**
-
-```json
-{
-  "success": true,
-  "data": {
-    "paymentId": "pay_001",
-    "orderId": "ord_001",
-    "provider": "SIMULATOR",
-    "paymentRef": "PAY-20261022-0001",
-    "amount": "15000.00",
-    "currency": "VND",
-    "status": "PENDING",
-    "qrPayload": "<provider-generated-payload>",
-    "expiresAt": "2026-10-22T10:10:00Z"
-  }
-}
-```
-
-**Errors:** `401 UNAUTHORIZED`, `403 ORDER_ACCESS_DENIED`, `404 ORDER_NOT_FOUND`, `409 ORDER_NOT_PAYABLE`, `409 IDEMPOTENCY_KEY_REUSED`, `422 PAYMENT_SESSION_CREATION_FAILED`.
-
-## 28.5 List payment attempts
-
-### `GET /api/v1/orders/{orderId}/payments`
-
-**Access:** order owner/kiosk session or authorized staff in tenant scope.
-
-Returns a paginated or bounded list of payment attempts with `paymentId`, `paymentRef`, `provider`, `amount`, `currency`, `status`, `gatewayTransactionId` when safe to expose, `paidAt`, and `createdAt`. Do not expose secrets or raw signed callback credentials.
-
-**Errors:** `401 UNAUTHORIZED`, `403 ORDER_ACCESS_DENIED`, `404 ORDER_NOT_FOUND`.
+---
 
 ## 28.6 Cancel an unpaid order
 
@@ -2071,6 +2008,8 @@ A dispensing result event must include `eventId`, `eventType`, `commandId`, `mac
 
 ## 28.14 Order/payment/dispensing state mapping
 
+> Target cross-module workflow. TASK-024 implements payment creation and callback state changes only; order transitions, expiration/refund handling, command dispatch and inventory updates require separate integration verification.
+
 | Event | `orders.status` | `payments.status` | `dispense_commands.status` / execution |
 |---|---|---|---|
 | Order created | `PENDING_PAYMENT` | `PENDING` after payment attempt created | No command |
@@ -2097,7 +2036,7 @@ The following endpoint groups are included in this contract proposal. A module d
 | Products | `GET/POST /products`, `GET/PATCH /products/{productId}`, deactivate via `PATCH status=INACTIVE` preferred |
 | Machines/slots | `GET/POST /machines`, `GET/PATCH /machines/{machineId}`, `GET/POST /machines/{machineId}/slots`, `GET/PUT/PATCH/DELETE /machine-slots/{id}` |
 | Kiosk/order | `GET /kiosks/{machineId}/products`, `POST /orders`, `GET /orders`, `GET /orders/{orderId}`, `POST /orders/{orderId}/cancel` |
-| Payments | `POST /orders/{orderId}/payment-sessions`, provider callback, `GET /orders/{orderId}/payments` |
+| Payments | provider callback, `GET /orders/{orderId}/payments` |
 | Dispensing | Internal customer command flow, `GET /orders/{orderId}/dispensing`, diagnostic spray, authenticated MQTT result events |
 | IoT | MQTT heartbeat/status/event primary; REST heartbeat/event only fallback/testing |
 | Inventory | `GET /inventory`, `POST /inventory/refills`, `POST /inventory/adjustments`, `GET /inventory/transactions` |
@@ -2112,7 +2051,7 @@ The following endpoint groups are included in this contract proposal. A module d
 - [ ] Confirm `fragranceNotes` API type: plain string to match DB TEXT, or an explicit structured JSON model.
 - [ ] Confirm whether `orders.status` includes `CANCELLED`; current dictionary proposal does not, so this draft maps unpaid user cancellation to `EXPIRED` pending approval.
 - [ ] Confirm refund and failed-dispense compensation policy.
-- [ ] Confirm payment provider/simulator, callback signature and payment-session protocol.
+- [ ] Confirm production payment provider and signature protocol; TASK-024 mock protocol is documented in Section 10.
 - [ ] Confirm exact `sensor_readings` fields and notification status enum against TASK-004.
 - [ ] Confirm tenant-scoped user administration permissions.
 - [ ] Confirm whether IDs are numeric strings in API responses and whether examples should use `ord_001`-style labels only as illustrative aliases.

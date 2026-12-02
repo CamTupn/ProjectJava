@@ -48,7 +48,7 @@ class PaymentServiceTest {
         order.setUnitPrice(new BigDecimal("15000.00"));
         order.setCurrency("VND");
         order.setStatus("PENDING_PAYMENT");
-        lenient().when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        lenient().when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
     }
 
     @Test
@@ -88,7 +88,7 @@ class PaymentServiceTest {
 
     @Test
     void rejectsExpiredOrder() {
-        order.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        order.setExpiresAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1));
 
         assertThrows(ResourceConflictException.class, () -> service.createPayment(10L));
         verify(paymentRepository, never()).saveAndFlush(any());
@@ -97,13 +97,13 @@ class PaymentServiceTest {
     @Test
     void processesSuccessCallbackAndPublishesNotice() {
         Payment payment = payment(PaymentStatus.PENDING);
-        when(paymentRepository.findByPaymentRef("PAY-10")).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
         when(paymentRepository.saveAndFlush(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         var result = service.processCallback(new PaymentNotice("PAY-10", 10L,
                 new BigDecimal("15000.00"), "VND", PaymentStatus.SUCCESS,
-                "GW-10", LocalDateTime.now(), "mock", false));
+                "GW-10", LocalDateTime.now(java.time.ZoneOffset.UTC), "mock", false));
 
         assertEquals(PaymentStatus.SUCCESS, result.status());
         verify(eventPublisher).publishEvent(any(PaymentNotice.class));
@@ -112,7 +112,7 @@ class PaymentServiceTest {
     @Test
     void rejectsCallbackWithWrongAmountOrCurrency() {
         Payment payment = payment(PaymentStatus.PENDING);
-        when(paymentRepository.findByPaymentRef("PAY-10")).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
 
         assertThrows(ResourceConflictException.class, () -> service.processCallback(new PaymentNotice(
                 "PAY-10", 10L, new BigDecimal("1.00"), "VND", PaymentStatus.SUCCESS,
@@ -127,7 +127,7 @@ class PaymentServiceTest {
     void duplicateCallbackDoesNotOverwriteSuccess() {
         Payment payment = payment(PaymentStatus.SUCCESS);
         payment.setGatewayTransactionId("GW-10");
-        when(paymentRepository.findByPaymentRef("PAY-10")).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
         when(paymentRepository.findByGatewayTransactionId("GW-10")).thenReturn(Optional.of(payment));
 
         var result = service.processCallback(new PaymentNotice("PAY-10", 10L,
@@ -143,7 +143,7 @@ class PaymentServiceTest {
         Payment payment = payment(PaymentStatus.PENDING);
         Payment other = payment(PaymentStatus.SUCCESS);
         other.setId(99L);
-        when(paymentRepository.findByPaymentRef("PAY-10")).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
         when(paymentRepository.findByGatewayTransactionId("GW-OTHER")).thenReturn(Optional.of(other));
 
         assertThrows(ResourceConflictException.class, () -> service.processCallback(new PaymentNotice(
@@ -161,5 +161,54 @@ class PaymentServiceTest {
         payment.setCurrency(order.getCurrency());
         payment.setStatus(status);
         return payment;
+    }
+
+    @Test
+    void acceptsLateSuccessfulPaymentForReconciliation() {
+        order.setStatus("EXPIRED");
+        order.setExpiresAt(
+                LocalDateTime.now(java.time.ZoneOffset.UTC)
+                        .minusMinutes(1));
+
+        Payment payment = payment(PaymentStatus.PENDING);
+
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10"))
+                .thenReturn(Optional.of(payment));
+
+        when(paymentRepository.saveAndFlush(any(Payment.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.processCallback(new PaymentNotice(
+                "PAY-10",
+                10L,
+                new BigDecimal("15000.00"),
+                "VND",
+                PaymentStatus.SUCCESS,
+                "GW-LATE",
+                null,
+                "mock",
+                false));
+
+        assertEquals(PaymentStatus.SUCCESS, result.status());
+        verify(eventPublisher).publishEvent(any(PaymentNotice.class));
+    }
+
+    @Test
+    void rejectsUnsupportedCallbackStatus() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.processCallback(new PaymentNotice(
+                        "PAY-10",
+                        10L,
+                        new BigDecimal("15000.00"),
+                        "VND",
+                        PaymentStatus.REFUNDED,
+                        "GW-10",
+                        null,
+                        "mock",
+                        false)));
+
+        verify(paymentRepository, never()).saveAndFlush(any());
+        verify(eventPublisher, never())
+                .publishEvent(any(PaymentNotice.class));
     }
 }

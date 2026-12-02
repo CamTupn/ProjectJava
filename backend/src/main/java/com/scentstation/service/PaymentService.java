@@ -13,12 +13,13 @@ import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.mapper.PaymentMapper;
 import com.scentstation.repository.OrderRepository;
 import com.scentstation.repository.PaymentRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -69,11 +70,24 @@ public class PaymentService implements PaymentPort {
         }
     }
 
+    public PaymentView processManagementCallback(PaymentNotice notice) {
+        validateNotice(notice);
+        Order order = findOrder(notice.orderId());
+        CurrentUserPrincipal current = currentUserService.getCurrentUser();
+        if (!current.isPlatformSuperAdmin()) {
+            if (current.tenantId() == null|| !current.tenantId().equals(order.getTenantId())) {
+                throw new ResourceNotFoundException("Payment not found");
+            }
+        }
+        return processCallback(notice);
+    }
+
     @Override
     public PaymentView processCallback(PaymentNotice notice) {
         validateNotice(notice);
-        Payment payment = paymentRepository.findByPaymentRef(notice.paymentRef())
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        findOrder(notice.orderId());
+        Payment payment = paymentRepository.findByPaymentRefForUpdate(notice.paymentRef())
+            .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
 
         if (!payment.getOrder().getId().equals(notice.orderId())) {
             throw new ResourceConflictException("Payment does not belong to the supplied order");
@@ -89,14 +103,11 @@ public class PaymentService implements PaymentPort {
         if (isTerminal(payment.getStatus())) {
             return paymentMapper.toView(payment);
         }
-        if (isOrderExpired(payment.getOrder())) {
-            throw new ResourceConflictException("Payment callback arrived after the order expired");
-        }
 
         payment.setStatus(notice.status());
         payment.setGatewayTransactionId(notice.gatewayTransactionId());
         payment.setPaidAt(notice.status() == PaymentStatus.SUCCESS
-                ? (notice.paidAt() == null ? LocalDateTime.now() : notice.paidAt())
+                ? (notice.paidAt() == null ? LocalDateTime.now(ZoneOffset.UTC) : notice.paidAt())
                 : null);
         Payment saved = paymentRepository.saveAndFlush(payment);
         PaymentNotice published = new PaymentNotice(saved.getPaymentRef(), saved.getOrder().getId(),
@@ -106,10 +117,12 @@ public class PaymentService implements PaymentPort {
         return paymentMapper.toView(saved);
     }
 
-    @Transactional(Transactional.TxType.SUPPORTS)
+    @Transactional(readOnly = true)
     public List<Payment> findPayments(Long orderId, PaymentStatus status) {
         List<Payment> payments;
+
         CurrentUserPrincipal current = currentUserService.getCurrentUser();
+
         if (orderId != null) {
             payments = paymentRepository.findByOrder_IdOrderByCreatedAtDesc(orderId);
         } else {
@@ -117,34 +130,37 @@ public class PaymentService implements PaymentPort {
                     ? paymentRepository.findAllByOrderByCreatedAtDesc()
                     : paymentRepository.findAllByOrder_TenantIdOrderByCreatedAtDesc(current.tenantId());
         }
+
         if (!current.isPlatformSuperAdmin()) {
             payments = payments.stream()
-                    .filter(payment -> payment.getOrder() != null
-                            && current.tenantId().equals(payment.getOrder().getTenantId()))
+                    .filter(payment -> payment.getOrder() != null&& current.tenantId().equals(payment.getOrder().getTenantId()))
                     .toList();
         }
-        if (status == null) return payments;
-        return payments.stream().filter(payment -> payment.getStatus() == status).toList();
+        if (status == null) {
+            return payments;
+        }
+        return payments.stream()
+                .filter(payment -> payment.getStatus() == status).toList();
     }
 
-    @Transactional(Transactional.TxType.SUPPORTS)
-    public List<Payment> findPaymentsForKiosk(Long orderId, PaymentStatus status) {
+    @Transactional(readOnly = true)
+    public List<Payment> findPaymentsForKiosk(Long orderId,PaymentStatus status) {
+
         if (!orderRepository.existsById(orderId)) {
             throw new ResourceNotFoundException("Order not found with ID: " + orderId);
         }
+
         List<Payment> payments = paymentRepository.findByOrder_IdOrderByCreatedAtDesc(orderId);
-        if (status == null) return payments;
-        return payments.stream().filter(payment -> payment.getStatus() == status).toList();
+
+        if (status == null) {
+            return payments;
+        }
+
+        return payments.stream()
+                .filter(payment -> payment.getStatus() == status).toList();
     }
 
-    public PaymentView processManagementCallback(PaymentNotice notice) {
-        Payment payment = paymentRepository.findByPaymentRef(notice.paymentRef())
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
-        assertTenantAccess(payment);
-        return processCallback(notice);
-    }
-
-    @Transactional(Transactional.TxType.SUPPORTS)
+    @Transactional(readOnly = true)
     public Payment getPayment(Long id) {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found with ID: " + id));
@@ -154,7 +170,7 @@ public class PaymentService implements PaymentPort {
 
     private Order findOrder(Long orderId) {
         if (orderId == null) throw new IllegalArgumentException("Order ID is required");
-        return orderRepository.findById(orderId)
+        return orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: " + orderId));
     }
 
@@ -172,17 +188,35 @@ public class PaymentService implements PaymentPort {
 
     private boolean isOrderExpired(Order order) {
         return "EXPIRED".equals(order.getStatus())
-                || (order.getExpiresAt() != null && order.getExpiresAt().isBefore(LocalDateTime.now()));
+                || (order.getExpiresAt() != null && order.getExpiresAt().isBefore(LocalDateTime.now(ZoneOffset.UTC)));
     }
 
     private void validateNotice(PaymentNotice notice) {
-        if (notice == null || notice.paymentRef() == null || notice.paymentRef().isBlank()
-                || notice.orderId() == null || notice.amount() == null || notice.currency() == null
+        if (notice == null
+                || notice.paymentRef() == null
+                || notice.paymentRef().isBlank()
+                || notice.orderId() == null
+                || notice.orderId() <= 0
+                || notice.amount() == null
+                || notice.amount().signum() < 0
+                || notice.currency() == null
+                || notice.currency().isBlank()
                 || notice.status() == null) {
-            throw new IllegalArgumentException("Invalid payment callback");
+            throw new IllegalArgumentException(
+                    "Invalid payment callback");
         }
-        if (notice.status() == PaymentStatus.PENDING) {
-            throw new IllegalArgumentException("Payment callback cannot set PENDING status");
+
+        if (notice.status() != PaymentStatus.SUCCESS
+                && notice.status() != PaymentStatus.FAILED) {
+            throw new IllegalArgumentException(
+                    "Callback status must be SUCCESS or FAILED");
+        }
+
+        if (notice.status() == PaymentStatus.SUCCESS
+                && (notice.gatewayTransactionId() == null
+                        || notice.gatewayTransactionId().isBlank())) {
+            throw new IllegalArgumentException(
+                    "Gateway transaction ID is required");
         }
     }
 
@@ -203,9 +237,12 @@ public class PaymentService implements PaymentPort {
 
     private void assertTenantAccess(Payment payment) {
         CurrentUserPrincipal current = currentUserService.getCurrentUser();
-        if (!current.isPlatformSuperAdmin()
-                && !payment.getOrder().getTenantId().equals(current.tenantId())) {
-            throw new ResourceNotFoundException("Payment not found");
+        if (current.isPlatformSuperAdmin()) {
+            return;
+        }
+        if (current.tenantId() == null|| payment.getOrder() == null|| !current.tenantId().equals(payment.getOrder().getTenantId())) {
+            throw new ResourceNotFoundException(
+                    "Payment not found");
         }
     }
 }

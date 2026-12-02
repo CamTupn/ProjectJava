@@ -15,7 +15,7 @@ JUnit/Mockito cho nghiệp vụ, MockMvc cho hợp đồng HTTP và RBAC; integr
 | Machine status | OFFLINE hợp lệ, ONLINE thủ công, trạng thái sai, DISABLED | Hai trạng thái độc lập; ONLINE thủ công bị chặn |
 | Slot | Gán sản phẩm cùng tenant, dung tích, slot trùng | Không vượt dung tích hoặc truy cập chéo tenant |
 | Kiosk/Order | Máy không sẵn sàng, giá, tạo order | Không cho giao dịch không hợp lệ |
-| Payment | Callback trùng, chữ ký sai, sai số tiền | Không xác nhận thanh toán sai hoặc lặp |
+| Payment | Callback trùng, sai số tiền, sai currency, gateway transaction ID, RBAC, Kiosk token | Không xác nhận thanh toán sai hoặc lặp; chữ ký gateway thật nằm ngoài phạm vi MVP |
 | Dispensing | Command trùng, timeout, ACK, kết quả muộn | Tối đa một lần xịt thành công/order; timeout cần đối soát |
 | MQTT | Heartbeat, mất kết nối, message trùng | Xác thực thiết bị, không xử lý lặp |
 | Inventory | Refill, adjustment, dispense thành công/thất bại | Chỉ trừ tồn khi xác nhận xịt thành công |
@@ -419,3 +419,160 @@ TASK-023 verifies dispense control independently and through the existing MQTT c
 Complete payment, order, inventory and monitoring workflows require subsequent cross-module integration testing.
 
 Physical dispensing hardware is excluded from the current test scope.
+
+---
+
+## TASK-024 — Payment Integration Test Plan
+
+### Testing objectives
+
+- Verify payment creation using server-side order information.
+- Verify payment reference and gateway transaction ID uniqueness.
+- Verify payment callback validation and idempotency.
+- Verify Kiosk order token authentication.
+- Verify management API authorization and tenant isolation.
+- Verify payment persistence and transaction consistency.
+- Verify mock callback availability in the demo profile.
+- Ensure existing backend functionality remains unaffected.
+
+### Testing environment
+
+| Component | Configuration |
+|---|---|
+| Backend | Spring Boot |
+| Database | MySQL — scentstation_test |
+| Payment provider | MOCK |
+| Authentication | JWT |
+| Kiosk authorization | HMAC-SHA256 order token |
+| Token lifetime | 24 hours |
+| Testing framework | JUnit, Mockito, Spring Boot Test |
+| API testing | MockMvc, Postman |
+| Build tool | Maven Wrapper |
+| Integration branch | feature/sprint5-backend-integration |
+
+### Functional test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| PAY-01 | Create payment for a valid pending order | Payment created successfully |
+| PAY-02 | Create payment again while a pending payment exists | Existing pending payment returned |
+| PAY-03 | Create payment for a nonexistent order | Request rejected |
+| PAY-04 | Create payment for an expired order | Request rejected |
+| PAY-05 | Create payment for an ineligible order status | Request rejected |
+| PAY-06 | Create payment using order information | Amount and currency obtained from backend |
+| PAY-07 | Process valid SUCCESS callback | Payment updated to SUCCESS |
+| PAY-08 | Process valid FAILED callback | Payment updated to FAILED |
+| PAY-09 | Process duplicate callback | No duplicate state transition or event |
+| PAY-10 | Process callback with incorrect amount | Request rejected |
+| PAY-11 | Process callback with incorrect currency | Request rejected |
+| PAY-12 | Process callback with incorrect order ID | Request rejected |
+| PAY-13 | Process callback with unsupported status | Request rejected |
+| PAY-14 | Process SUCCESS without gateway transaction ID | Request rejected |
+| PAY-15 | Reuse another payment's gateway transaction ID | Conflicting transaction rejected |
+| PAY-16 | Attempt to overwrite a terminal payment | Terminal payment remains unchanged |
+| PAY-17 | Publish payment notification | PaymentNotice published for the valid state transition |
+| PAY-18 | Retrieve payment list | Payment information returned |
+| PAY-19 | Filter payments by order ID | Matching payments returned |
+| PAY-20 | Filter payments by status | Matching payments returned |
+| PAY-21 | Retrieve payment details | Correct payment returned |
+| PAY-22 | Retrieve nonexistent payment | HTTP 404 |
+
+### Security test scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| PAY-SEC-01 | Kiosk request with valid order token | Access granted |
+| PAY-SEC-02 | Kiosk request without order token | HTTP 404 |
+| PAY-SEC-03 | Kiosk request with tampered order token | HTTP 404 |
+| PAY-SEC-04 | Kiosk request with expired order token | HTTP 404 |
+| PAY-SEC-05 | Use token issued for another order | HTTP 404 |
+| PAY-SEC-06 | Platform Super Admin reads payments | Access granted |
+| PAY-SEC-07 | Brand Admin reads own tenant payments | Access granted |
+| PAY-SEC-08 | Operations Manager reads own tenant payments | Access granted |
+| PAY-SEC-09 | Technician reads payments | HTTP 403 |
+| PAY-SEC-10 | Inventory Staff reads payments | HTTP 403 |
+| PAY-SEC-11 | Management request without JWT | HTTP 401 |
+| PAY-SEC-12 | Read payment belonging to another tenant | HTTP 404 |
+| PAY-SEC-13 | Platform Super Admin processes mock callback | Access granted |
+| PAY-SEC-14 | Brand Admin processes own tenant callback | Access granted |
+| PAY-SEC-15 | Brand Admin processes another tenant callback | Access denied |
+| PAY-SEC-16 | Unauthorized employee processes mock callback | HTTP 403 |
+| PAY-SEC-17 | Mock callback outside demo profile | Callback controller unavailable |
+| PAY-SEC-18 | Kiosk token secret is missing or insufficient | Token verification fails closed |
+
+### Database integration scenarios
+
+| Test ID | Scenario | Expected result |
+|---|---|---|
+| PAY-DB-01 | Persist payment using MySQL | Payment record created |
+| PAY-DB-02 | Retrieve persisted payment | Stored information returned |
+| PAY-DB-03 | Update payment through callback | Valid state transition persisted |
+| PAY-DB-04 | Process duplicate callback | No duplicate payment update |
+| PAY-DB-05 | Retrieve payment with tenant validation | Tenant isolation maintained |
+| PAY-DB-06 | Trigger invalid payment transaction | Invalid changes not persisted |
+| PAY-DB-07 | Concurrent payment creation | Duplicate pending payments prevented |
+| PAY-DB-08 | Concurrent callback processing | No duplicate terminal transition |
+
+### API endpoints under test
+
+```http
+POST /api/v1/kiosk/orders/{orderId}/payments
+GET  /api/v1/kiosk/orders/{orderId}/payments
+GET  /api/v1/payments
+GET  /api/v1/payments/{id}
+POST /api/v1/payments/mock/callback
+```
+
+Kiosk payment creation does not require a request body.
+
+Kiosk payment listing supports an optional status filter. Management payment listing supports optional orderId and status filters.
+
+### Test prerequisites
+
+- MySQL integration database is available.
+- Database schema matches the current backend entities.
+- Integration tests use the isolated scentstation_test database.
+- Required database, JWT and MQTT integration environment variables are configured.
+- Kiosk token secret contains at least 32 UTF-8 bytes.
+- Mock callback testing uses the demo profile.
+- No real payment gateway or financial transaction is involved.
+- No destructive testing is performed on the shared cloud database.
+
+### Test execution
+
+Run commands from the backend directory.
+
+Payment database integration:
+
+```powershell
+.\mvnw.cmd "-Dtest=PaymentIntegrationTest" test
+```
+
+Final backend regression:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+### Acceptance criteria
+
+- Payment creation and callback validation behave correctly.
+- Duplicate callback processing does not create duplicate business effects.
+- Payment information is restricted according to RBAC and tenant isolation.
+- Invalid Kiosk order tokens are rejected.
+- Payment integration tests execute successfully without being skipped.
+- Full backend regression completes with zero failures, errors and skipped tests.
+- Payment API and implementation documentation are synchronized.
+- Secrets, tokens and database credentials are excluded from Git.
+
+### Scope limitations
+
+The current MOCK provider validates callback data and supported statuses. It does not perform real payment gateway signature verification.
+
+The paidAt and signature fields in the callback request are not used to authenticate the mock callback. Successful payment timestamps are generated by the backend in UTC.
+
+Cryptographic gateway signature verification is required before integrating a real payment provider.
+
+Payment-to-Order orchestration, late payment reconciliation, automatic dispense command creation and inventory deduction require subsequent cross-module integration testing.
+
+The scenarios in this section represent planned verification. Actual execution results and remaining unverified scenarios are recorded in test-report.md.

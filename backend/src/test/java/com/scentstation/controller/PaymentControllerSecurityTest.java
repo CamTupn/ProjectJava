@@ -5,6 +5,7 @@ import com.scentstation.repository.UserRepository;
 import com.scentstation.security.KioskTokenService;
 import com.scentstation.service.JwtService;
 import com.scentstation.service.PaymentService;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -23,38 +24,98 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(PaymentController.class)
 @Import(SecurityConfig.class)
 class PaymentControllerSecurityTest {
-    @Autowired private MockMvc mockMvc;
-    @MockitoBean private PaymentService paymentService;
-    @MockitoBean private KioskTokenService kioskTokenService;
-    @MockitoBean private JwtService jwtService;
-    @MockitoBean private UserRepository userRepository;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private PaymentService paymentService;
+
+    @MockitoBean
+    private KioskTokenService kioskTokenService;
+
+    @MockitoBean
+    private JwtService jwtService;
+
+    @MockitoBean
+    private UserRepository userRepository;
 
     @Test
     void operationsManagerCanReadPayments() throws Exception {
-        when(paymentService.findPayments(null, null)).thenReturn(java.util.List.of());
+
+        when(paymentService.findPayments(null, null))
+                .thenReturn(java.util.List.of());
 
         mockMvc.perform(get("/api/v1/payments")
-                        .with(user("ops").roles("OPERATIONS_MANAGER")))
+                        .with(user("ops")
+                                .roles("OPERATIONS_MANAGER")))
                 .andExpect(status().isOk());
+
         verify(paymentService).findPayments(null, null);
     }
 
     @Test
-    void unauthorizedRoleCannotReadPayments() throws Exception {
+    void unauthorizedRoleCannotReadPayments()
+            throws Exception {
+
         mockMvc.perform(get("/api/v1/payments")
-                        .with(user("tech").roles("TECHNICIAN")))
+                        .with(user("tech")
+                                .roles("TECHNICIAN")))
                 .andExpect(status().isForbidden());
-        verify(paymentService, never()).findPayments(null, null);
+
+        verify(paymentService, never())
+                .findPayments(null, null);
     }
 
     @Test
-    void invalidKioskTokenReturnsNotFound() throws Exception {
-        when(kioskTokenService.verify("bad", 10L)).thenReturn(false);
+    void invalidKioskTokenReturnsNotFound()
+            throws Exception {
 
-        mockMvc.perform(post("/api/v1/orders/10/payments")
-                        .header("X-Order-Token", "bad")
-                        .with(user("kiosk").roles("BRAND_ADMIN")))
+        when(kioskTokenService.verify("bad", 10L))
+                .thenReturn(false);
+
+        mockMvc.perform(
+                post("/api/v1/kiosk/orders/10/payments")
+                        .header("X-Order-Token", "bad"))
                 .andExpect(status().isNotFound());
-        verify(paymentService, never()).createPayment(10L);
+
+        verify(paymentService, never())
+                .createPayment(10L);
+    }
+
+    @Test
+    void missingKioskTokenReturnsNotFound()
+            throws Exception {
+
+        mockMvc.perform(
+                post("/api/v1/kiosk/orders/10/payments"))
+                .andExpect(status().isNotFound());
+
+        verify(paymentService, never())
+                .createPayment(10L);
+    }
+
+    @Test
+    void validKioskTokenAllowsAnonymousRead()
+            throws Exception {
+
+        when(kioskTokenService.verify("valid-token", 10L))
+                .thenReturn(true);
+
+        when(paymentService.findPaymentsForKiosk(10L, null))
+                .thenReturn(java.util.List.of());
+
+        mockMvc.perform(
+                get("/api/v1/kiosk/orders/10/payments")
+                        .header("X-Order-Token", "valid-token"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void unauthenticatedUserCannotReadManagementPayments()
+            throws Exception {
+
+        mockMvc.perform(get("/api/v1/payments"))
+                .andExpect(status().isUnauthorized());
     }
 }
