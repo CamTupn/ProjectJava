@@ -103,4 +103,11 @@ public interface DispenseCommandRepository
                 @Param("id") Long id,
                 @Param("status") DispenseCommandStatus status
         );
+    @Query(value = """
+            SELECT COUNT(*) FROM dispense_commands c
+            LEFT JOIN dispense_executions e ON e.command_id = c.id
+            WHERE c.slot_id = :slotId AND c.status = 'SUCCESS'
+              AND NOT EXISTS (SELECT 1 FROM inventory_transactions t WHERE t.execution_id = e.id)
+            """, nativeQuery = true)
+    long countSuccessfulWithoutInventory(@Param("slotId") Long slotId);
 }

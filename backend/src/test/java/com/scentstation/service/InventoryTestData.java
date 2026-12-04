@@ -8,7 +8,6 @@ import com.scentstation.entity.Product;
 import com.scentstation.repository.InventoryLockRepository.DispenseExecutionView;
 import java.math.BigDecimal;
 import java.util.Set;
-import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /** Builders shared by the inventory and refill service tests. */
@@ -71,19 +70,22 @@ final class InventoryTestData {
             Long orderId,
             String volume
     ) {
-        DispenseExecutionView view = Mockito.mock(
-                DispenseExecutionView.class,
-                Mockito.withSettings().lenient()
+        return new ExecutionView(
+                executionId, executionStatus, 900L + executionId,
+                commandType, slotId, machineId, orderId,
+                volume == null ? null : new BigDecimal(volume)
         );
-        Mockito.when(view.getExecutionId()).thenReturn(executionId);
-        Mockito.when(view.getExecutionStatus()).thenReturn(executionStatus);
-        Mockito.when(view.getCommandId()).thenReturn(900L + executionId);
-        Mockito.when(view.getCommandType()).thenReturn(commandType);
-        Mockito.when(view.getSlotId()).thenReturn(slotId);
-        Mockito.when(view.getMachineId()).thenReturn(machineId);
-        Mockito.when(view.getOrderId()).thenReturn(orderId);
-        Mockito.when(view.getVolumeMl())
-                .thenReturn(volume == null ? null : new BigDecimal(volume));
-        return view;
     }
+
+    /** Plain test projection: safe to construct inside Mockito thenReturn(). */
+    private record ExecutionView(
+            Long getExecutionId,
+            String getExecutionStatus,
+            Long getCommandId,
+            String getCommandType,
+            Long getSlotId,
+            Long getMachineId,
+            Long getOrderId,
+            BigDecimal getVolumeMl
+    ) implements DispenseExecutionView {}
 }

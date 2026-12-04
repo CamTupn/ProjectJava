@@ -4,6 +4,9 @@ import com.scentstation.contract.CommandView;
 import com.scentstation.contract.DispenseNotice;
 import com.scentstation.contract.DispensePort;
 import com.scentstation.contract.DispenseRequest;
+import com.scentstation.contract.DispenseResultEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ApplicationEventPublisherAware;
 import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.entity.DispenseCommand;
@@ -33,7 +36,13 @@ import java.math.BigDecimal;
 
 @Service
 @Transactional
-public class DispenseService implements DispensePort {
+public class DispenseService implements DispensePort, ApplicationEventPublisherAware {
+    private ApplicationEventPublisher eventPublisher;
+
+    @Override
+    public void setApplicationEventPublisher(ApplicationEventPublisher publisher) {
+        this.eventPublisher = publisher;
+    }
     private final DispenseCommandRepository commandRepository;
     private final DispenseExecutionRepository executionRepository;
     private final OrderRepository orderRepository;
@@ -94,7 +103,7 @@ public class DispenseService implements DispensePort {
                 slot.getId(),
                 List.of(DispenseCommandStatus.PENDING, DispenseCommandStatus.SENT, DispenseCommandStatus.ACKNOWLEDGED, DispenseCommandStatus.UNCERTAIN));
 
-        if (slotBusy) {
+        if (slotBusy || commandRepository.countSuccessfulWithoutInventory(slot.getId()) > 0) {
             throw new ResourceConflictException(
                     "Slot has an active or unreconciled dispense command");
         }
@@ -234,6 +243,16 @@ public class DispenseService implements DispensePort {
             return null;
         }
 
+        // Never dispatch an expired pending command.
+        LocalDateTime cutoff = LocalDateTime
+                .now(ZoneOffset.UTC)
+                .minusMinutes(5);
+
+        if (command.getCreatedAt() == null
+                || !command.getCreatedAt().isAfter(cutoff)) {
+            return null;
+        }
+
         if (!Order.STATUS_DISPENSING.equals(
                 order.getStatus())) {
             return null;
@@ -299,6 +318,7 @@ public class DispenseService implements DispensePort {
         }
         DispenseExecution existing = executionRepository.findByCommand_Id(command.getId()).orElse(null);
         if (existing != null && existing.getExecutionStatus() != DispenseExecutionStatus.UNCERTAIN) {
+            publishOutcome(command, existing.getExecutionStatus().name(), existing.getErrorCode(), existing.getId());
             return existing;
         }
         if (existing == null) {
@@ -312,7 +332,11 @@ public class DispenseService implements DispensePort {
         command.setStatus(toCommandStatus(notice.status()));
         command.setCompletedAt(LocalDateTime.now(ZoneOffset.UTC));
         commandRepository.save(command);
-        return executionRepository.save(existing);
+        DispenseExecution saved = executionRepository.save(existing);
+        if (saved != null) {
+            publishOutcome(command, notice.status().name(), notice.errorCode(), saved.getId());
+        }
+        return saved;
     }
 
     public void markUncertain(DispenseCommand command) {
@@ -337,6 +361,7 @@ public class DispenseService implements DispensePort {
             );
 
             commandRepository.save(locked);
+            publishOutcome(locked, "UNCERTAIN", "PUBLISH_UNCERTAIN", null);
         }
     }
 
@@ -359,6 +384,7 @@ public class DispenseService implements DispensePort {
                 LocalDateTime.now(ZoneOffset.UTC));
 
         commandRepository.save(command);
+        publishOutcome(command, "UNCERTAIN", "PENDING_CANCELLED", null);
     }
 
     public void markTimedOut(Long id,LocalDateTime cutoff)
@@ -387,6 +413,14 @@ public class DispenseService implements DispensePort {
         );
 
         commandRepository.save(command);
+        publishOutcome(command, "UNCERTAIN", "TIMEOUT", null);
+    }
+
+    private void publishOutcome(DispenseCommand command, String status, String error, Long executionId) {
+        if (eventPublisher != null && command.getOrder() != null) {
+            eventPublisher.publishEvent(new DispenseResultEvent(command.getOrder().getId(),
+                    command.getId(), status, error, executionId));
+        }
     }
 
     private DispenseCommand findByToken(String token) {

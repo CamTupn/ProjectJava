@@ -601,47 +601,49 @@ class DispenseMqttIntegrationTest {
 
     @AfterEach
     void cleanUp() throws Exception {
-
-        try {
-
-            if (deviceClient != null) {
-
-                try {
-
-                    if (deviceClient.isConnected()) {
-                        deviceClient.disconnect();
+            try {
+                if (deviceClient != null) {
+                    try {
+                        if (deviceClient.isConnected()) {
+                                deviceClient.disconnect();
+                        }
+                    } finally {
+                        deviceClient.close();
                     }
-
-                } finally {
-                    deviceClient.close();
                 }
-            }
-
-        } finally {
-
-            if (orderId != null) {
-
-                jdbc.update("""
-                        DELETE FROM dispense_executions
-                        WHERE command_id IN (
+            } finally {
+                    if (orderId != null) {
+                        jdbc.update("""
+                            DELETE FROM inventory_transactions
+                            WHERE execution_id IN (
+                            SELECT id
+                            FROM dispense_executions
+                            WHERE command_id IN (
                             SELECT id
                             FROM dispense_commands
                             WHERE order_id = ?
-                        )
-                        """, orderId);
+                            )
+                            )
+                            """, orderId);
+                        jdbc.update("""
+                            DELETE FROM dispense_executions
+                            WHERE command_id IN (
+                            SELECT id
+                            FROM dispense_commands
+                            WHERE order_id = ?
+                            )
+                            """, orderId);
+                        jdbc.update("""
+                            DELETE FROM dispense_commands
+                            WHERE order_id = ?
+                            """, orderId);
 
-                jdbc.update("""
-                        DELETE FROM dispense_commands
-                        WHERE order_id = ?
-                        """, orderId);
-
-                jdbc.update("""
-                        DELETE FROM orders
-                        WHERE id = ?
-                        """, orderId);
+                        jdbc.update("""
+                            DELETE FROM orders
+                            WHERE id = ?
+                            """, orderId);
+                    }
+                    messages.clear();
             }
-
-            messages.clear();
-        }
     }
 }

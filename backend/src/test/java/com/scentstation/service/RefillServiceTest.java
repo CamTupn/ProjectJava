@@ -12,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.contract.InventoryChanged;
@@ -27,9 +28,11 @@ import com.scentstation.mapper.InventoryMapper;
 import com.scentstation.repository.InventoryLockRepository;
 import com.scentstation.repository.InventoryTransactionRepository;
 import com.scentstation.repository.RefillRepository;
+import com.scentstation.repository.OrderRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -61,19 +64,27 @@ class RefillServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private OrderRepository orderRepository;
+
     private RefillService service;
 
     @BeforeEach
     void setUp() {
         InventoryMapper mapper = new InventoryMapper();
         InventoryService inventoryService = new InventoryService(
-                lockRepository, transactionRepository, mapper,
-                currentUserService, eventPublisher
-        );
+                lockRepository,
+                transactionRepository,
+                mapper,
+                currentUserService,
+                eventPublisher);
         service = new RefillService(
-                lockRepository, refillRepository, inventoryService,
-                mapper, currentUserService
-        );
+                lockRepository,
+                refillRepository,
+                inventoryService,
+                mapper,
+                currentUserService,
+                orderRepository);
     }
 
     private void loginAs(Long tenantId, String... roles) {
@@ -351,7 +362,7 @@ class RefillServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"OPERATIONS_MANAGER", "TECHNICIAN", "PUBLIC_KIOSK"})
+    @ValueSource(strings = {"TECHNICIAN", "PUBLIC_KIOSK"})
     void rolesWithoutRefillPermissionAreDenied(String role) {
         loginAs(TENANT_ID, role);
 
@@ -435,4 +446,100 @@ class RefillServiceTest {
         refill.setVolumeAddedMl(new BigDecimal("5.00"));
         return refill;
     }
+
+
+
+    // ACTIVE ORDER REFILL PROTECTION
+    @Test
+    void refillRejectedWhenSlotHasActiveOrder() {
+
+        loginAs(TENANT_ID, "INVENTORY_STAFF");
+
+        MachineSlot slot = lockedSlot(
+                "50.00",
+                "20.00",
+                "10.00",
+                MachineSlotStatus.AVAILABLE);
+
+        when(orderRepository.countActiveOrdersBySlotId(
+                eq(SLOT_ID), any(LocalDateTime.class)))
+                .thenReturn(1L);
+
+        ResourceConflictException exception = assertThrows(
+                ResourceConflictException.class,
+                () -> service.createRefill(request("5.00")));
+
+        assertEquals(
+                "Slot already has an active order; "
+                        + "wait for the order to finish before refilling",
+                exception.getMessage());
+
+        assertEquals(
+                new BigDecimal("20.00"),
+                slot.getCurrentVolumeMl());
+
+        assertNothingWritten();
+    }
+
+    @Test
+    void refillAllowedWhenSlotHasNoActiveOrder() {
+
+        loginAs(TENANT_ID, "INVENTORY_STAFF");
+
+        MachineSlot slot = lockedSlot(
+                "50.00",
+                "20.00",
+                "10.00",
+                MachineSlotStatus.AVAILABLE);
+
+        when(orderRepository.countActiveOrdersBySlotId(
+                eq(SLOT_ID), any(LocalDateTime.class)))
+                .thenReturn(0L);
+
+        stubSaves();
+
+        var response = service.createRefill(request("5.00"));
+
+        assertEquals(300L, response.id());
+
+        assertEquals(
+                new BigDecimal("25.00"),
+                slot.getCurrentVolumeMl());
+
+        verify(orderRepository).countActiveOrdersBySlotId(
+                eq(SLOT_ID), any(LocalDateTime.class));
+
+        verify(refillRepository)
+                .saveAndFlush(any(Refill.class));
+
+        verify(transactionRepository)
+                .saveAndFlush(any(InventoryTransaction.class));
+    }
+
+    @Test
+    void platformAdminCannotBypassActiveOrderProtection() {
+
+        loginAs(null, "PLATFORM_SUPER_ADMIN");
+
+        MachineSlot slot = lockedSlot(
+                "50.00",
+                "20.00",
+                "10.00",
+                MachineSlotStatus.AVAILABLE);
+
+        when(orderRepository.countActiveOrdersBySlotId(
+                eq(SLOT_ID), any(LocalDateTime.class)))
+                .thenReturn(1L);
+
+        assertThrows(
+                ResourceConflictException.class,
+                () -> service.createRefill(request("5.00")));
+
+        assertEquals(
+                new BigDecimal("20.00"),
+                slot.getCurrentVolumeMl());
+
+        assertNothingWritten();
+    }
+
 }

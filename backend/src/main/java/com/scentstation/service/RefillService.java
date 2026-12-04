@@ -14,14 +14,18 @@ import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.mapper.InventoryMapper;
 import com.scentstation.repository.InventoryLockRepository;
 import com.scentstation.repository.RefillRepository;
+import com.scentstation.repository.OrderRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 @Service
 @Transactional
@@ -30,6 +34,7 @@ public class RefillService {
     static final Set<String> REFILL_ROLES = Set.of(
             "PLATFORM_SUPER_ADMIN",
             "BRAND_ADMIN",
+            "OPERATIONS_MANAGER",
             "INVENTORY_STAFF"
     );
 
@@ -38,21 +43,25 @@ public class RefillService {
     private final InventoryService inventoryService;
     private final InventoryMapper inventoryMapper;
     private final CurrentUserService currentUserService;
+    private final OrderRepository orderRepository;
 
     public RefillService(
             InventoryLockRepository inventoryLockRepository,
             RefillRepository refillRepository,
             InventoryService inventoryService,
             InventoryMapper inventoryMapper,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            OrderRepository orderRepository
     ) {
         this.inventoryLockRepository = inventoryLockRepository;
         this.refillRepository = refillRepository;
         this.inventoryService = inventoryService;
         this.inventoryMapper = inventoryMapper;
         this.currentUserService = currentUserService;
+        this.orderRepository = orderRepository;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RefillResponse createRefill(CreateRefillRequest request) {
         CurrentUserPrincipal current = requireRole(REFILL_ROLES);
         validateRequest(request);
@@ -79,11 +88,23 @@ public class RefillService {
             throw slotNotFound(slot.getId());
         }
 
+        if (!"ACTIVE".equals(product.getStatus())) {
+            throw new ResourceConflictException("Product is not active");
+        }
+
         if (inventoryService.hasUnreconciledCommands(slot.getId())) {
             throw new ResourceConflictException(
                     "Slot has dispense commands that are not reconciled yet; "
                             + "wait for them to finish before refilling"
             );
+        }
+
+        //  Active Order Protection
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        if (orderRepository.countActiveOrdersBySlotId(slot.getId(), now) > 0) {
+            throw new ResourceConflictException(
+                    "Slot already has an active order; "
+                            + "wait for the order to finish before refilling");
         }
 
         BigDecimal volume = request.getVolumeMl();

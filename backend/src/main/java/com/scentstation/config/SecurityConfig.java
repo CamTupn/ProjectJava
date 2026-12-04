@@ -76,8 +76,11 @@ public class SecurityConfig {
                 ).permitAll()
 
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/kiosk/orders/*/payments").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/kiosk/orders/*/payments").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/v1/kiosk/machines/*/products").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/kiosk/orders").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/v1/kiosk/orders/*").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/kiosk/orders/*/payments").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/v1/kiosk/orders/*/payments").permitAll()
                 .anyRequest().authenticated()
 
             )

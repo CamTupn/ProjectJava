@@ -10,6 +10,9 @@ import com.scentstation.dto.request.CreateRefillRequest;
 import com.scentstation.exception.ResourceConflictException;
 import com.scentstation.service.InventoryService;
 import com.scentstation.service.RefillService;
+import com.scentstation.dto.request.CreateOrderRequest;
+import com.scentstation.entity.Order;
+import com.scentstation.service.OrderService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +24,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +62,9 @@ class InventoryIntegrationTest {
     @Autowired
     private RefillService refillService;
 
+    @Autowired
+    private OrderService orderService;
+
     private long tenantId;
     private long productId;
     private long machineId;
@@ -65,17 +74,36 @@ class InventoryIntegrationTest {
 
     @BeforeEach
     void createFixture() {
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String suffix = UUID.randomUUID()
+                .toString()
+                .replace("-", "")
+                .substring(0, 12);
 
-        tenantId = insert("tenants", "name", "Inv IT " + suffix, "code", "INV" + suffix);
+        tenantId = insert("tenants",
+                "name", "Inv IT " + suffix,
+                "code", "INV" + suffix,
+                "status", "ACTIVE");
+
         productId = insert("products",
-                "tenant_id", tenantId, "sku", "SKU" + suffix, "name", "Inv IT scent",
-                "price", new BigDecimal("100.00"), "volume_per_spray_ml", new BigDecimal("1.00"));
+                "tenant_id", tenantId,
+                "sku", "SKU" + suffix,
+                "name", "Inv IT scent",
+                "price", new BigDecimal("100.00"),
+                "volume_per_spray_ml", new BigDecimal("1.00"),
+                "status", "ACTIVE");
+
         machineId = insert("machines",
-                "tenant_id", tenantId, "machine_code", "M" + suffix,
-                "serial_number", "S" + suffix, "device_identity", "D" + suffix);
+                "tenant_id", tenantId,
+                "machine_code", "M" + suffix,
+                "serial_number", "S" + suffix,
+                "device_identity", "D" + suffix,
+                "connection_status", "OFFLINE",
+                "operational_status", "ACTIVE");
+
         slotId = insert("machine_slots",
-                "machine_id", machineId, "slot_number", 1, "product_id", productId,
+                "machine_id", machineId,
+                "slot_number", 1,
+                "product_id", productId,
                 "capacity_ml", new BigDecimal("50.00"),
                 "current_volume_ml", new BigDecimal("30.00"),
                 "low_stock_threshold_ml", new BigDecimal("10.00"),
@@ -89,6 +117,7 @@ class InventoryIntegrationTest {
         jdbc.update("DELETE FROM refills WHERE slot_id = ?", slotId);
         executionIds.forEach(id -> jdbc.update("DELETE FROM dispense_executions WHERE id = ?", id));
         commandIds.forEach(id -> jdbc.update("DELETE FROM dispense_commands WHERE id = ?", id));
+        jdbc.update("DELETE FROM orders WHERE slot_id = ?",slotId);
         jdbc.update("DELETE FROM machine_slots WHERE id = ?", slotId);
         jdbc.update("DELETE FROM machines WHERE id = ?", machineId);
         jdbc.update("DELETE FROM products WHERE id = ?", productId);
@@ -168,6 +197,171 @@ class InventoryIntegrationTest {
         assertEquals(0, count("inventory_transactions WHERE slot_id = ?", slotId));
     }
 
+    //  REFILL AND ORDER INTEGRATION
+    @Test
+    void refillRejectedWhenPendingOrderIsActive() {
+
+        createExistingOrder(
+                Order.STATUS_PENDING_PAYMENT,
+                utcNow().plusMinutes(5));
+
+        assertRefillBlockedByActiveOrder();
+    }
+
+    @Test
+    void refillRejectedWhenOrderIsPaid() {
+
+        createExistingOrder(
+                Order.STATUS_PAID,
+                utcNow().minusMinutes(5));
+
+        assertRefillBlockedByActiveOrder();
+    }
+
+    @Test
+    void refillRejectedWhenOrderIsDispensing() {
+
+        createExistingOrder(
+                Order.STATUS_DISPENSING,
+                utcNow().minusMinutes(5));
+
+        assertRefillBlockedByActiveOrder();
+    }
+
+    @Test
+    void refillAllowedWhenPendingOrderHasExpired() {
+
+        createExistingOrder(
+                Order.STATUS_PENDING_PAYMENT,
+                utcNow().minusMinutes(5));
+
+        assertRefillAllowed();
+    }
+
+    @Test
+    void refillAllowedWhenOrderIsCompleted() {
+
+        createExistingOrder(
+                Order.STATUS_DISPENSED,
+                utcNow().minusMinutes(5));
+
+        assertRefillAllowed();
+    }
+
+@Test
+void concurrentOrderAndRefillPreserveConsistency()
+        throws Exception {
+
+    jdbc.update(
+            """
+            UPDATE machines
+            SET connection_status = 'ONLINE',
+                operational_status = 'ACTIVE'
+            WHERE id = ?
+            """,
+            machineId
+    );
+
+    Callable<Boolean> createOrderTask = () -> {
+
+        orderService.createOrder(
+                new CreateOrderRequest(
+                        machineId,
+                        slotId,
+                        productId
+                )
+        );
+
+        return true;
+    };
+
+    Callable<Boolean> refillTask = () -> {
+
+        authenticateAsInventoryStaff();
+
+        try {
+
+            refillService.createRefill(
+                    refillRequest("5.00"));
+
+            return true;
+
+        } catch (ResourceConflictException ex) {
+
+            assertEquals(
+                    "Slot already has an active order; "
+                            + "wait for the order to finish before refilling",
+                    ex.getMessage()
+            );
+
+            return false;
+
+        } finally {
+
+            SecurityContextHolder.clearContext();
+        }
+    };
+
+    List<Boolean> results = runConcurrently(
+            createOrderTask,
+            refillTask
+    );
+
+    assertTrue(
+            results.get(0),
+            "Order creation must succeed"
+    );
+
+    assertEquals(
+            1,
+            count("orders WHERE slot_id = ?", slotId)
+    );
+
+    boolean refillSucceeded = results.get(1);
+
+    if (refillSucceeded) {
+
+        assertEquals(
+                new BigDecimal("35.00"),
+                currentVolume()
+        );
+
+        assertEquals(
+                1,
+                count("refills WHERE slot_id = ?", slotId)
+        );
+
+        assertEquals(
+                1,
+                count(
+                        "inventory_transactions WHERE slot_id = ? "
+                                + "AND transaction_type = 'REFILL'",
+                        slotId
+                )
+        );
+
+    } else {
+
+        assertEquals(
+                new BigDecimal("30.00"),
+                currentVolume()
+        );
+
+        assertEquals(
+                0,
+                count("refills WHERE slot_id = ?", slotId)
+        );
+
+        assertEquals(
+                0,
+                count(
+                        "inventory_transactions WHERE slot_id = ?",
+                        slotId
+                )
+        );
+    }
+}
+
     // ------------------------------------------------------------------
 
     private void authenticateAsInventoryStaff() {
@@ -178,31 +372,58 @@ class InventoryIntegrationTest {
                         List.of(new SimpleGrantedAuthority("ROLE_INVENTORY_STAFF"))));
     }
 
+
     @SafeVarargs
     private <T> List<T> runConcurrently(Callable<T>... tasks) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(tasks.length);
         CountDownLatch ready = new CountDownLatch(tasks.length);
         CountDownLatch go = new CountDownLatch(1);
+
         try {
             List<Future<T>> futures = new ArrayList<>();
             for (Callable<T> task : tasks) {
+
                 futures.add(pool.submit(() -> {
+
                     ready.countDown();
-                    go.await();
+
+                    if (!go.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException(
+                                "Start signal timed out");
+                    }
+
                     return task.call();
                 }));
             }
-            ready.await();
+
+            assertTrue(
+                    ready.await(10, TimeUnit.SECONDS),
+                    "All workers must be ready");
+
             go.countDown();
+
             List<T> results = new ArrayList<>();
+
             for (Future<T> future : futures) {
-                results.add(future.get());
+
+                results.add(
+                        future.get(30, TimeUnit.SECONDS));
             }
+
             return results;
+
         } finally {
+
+            go.countDown();
+
             pool.shutdownNow();
+
+            assertTrue(
+                    pool.awaitTermination(30, TimeUnit.SECONDS),
+                    "Workers must terminate before cleanup");
         }
     }
+
 
     private long createExecution(String commandStatus, String executionStatus, BigDecimal volume) {
         long commandId = insert("dispense_commands",
@@ -234,8 +455,88 @@ class InventoryIntegrationTest {
         }
         return new SimpleJdbcInsert(jdbc)
                 .withTableName(table)
+                .usingColumns(values.keySet().toArray(new String[0]))
                 .usingGeneratedKeyColumns("id")
                 .executeAndReturnKey(values)
                 .longValue();
+    }
+
+
+    private long createExistingOrder(
+            String status,
+            LocalDateTime expiresAt) {
+        return insert(
+                "orders",
+                "tenant_id", tenantId,
+                "machine_id", machineId,
+                "slot_id", slotId,
+                "product_id", productId,
+                "product_name_snapshot", "Inv IT scent",
+                "unit_price", new BigDecimal("100.00"),
+                "currency", "VND",
+                "status", status,
+                "expires_at", expiresAt);
+    }
+
+    private LocalDateTime utcNow() {
+        return LocalDateTime.now(ZoneOffset.UTC);
+    }
+
+    private CreateRefillRequest refillRequest(String volume) {
+
+        CreateRefillRequest request = new CreateRefillRequest();
+
+        request.setSlotId(slotId);
+        request.setVolumeMl(new BigDecimal(volume));
+
+        return request;
+    }
+
+    private void assertRefillBlockedByActiveOrder() {
+
+        authenticateAsInventoryStaff();
+
+        ResourceConflictException exception = assertThrows(
+                ResourceConflictException.class,
+                () -> refillService.createRefill(
+                        refillRequest("5.00")));
+
+        assertEquals(
+                "Slot already has an active order; "
+                        + "wait for the order to finish before refilling",
+                exception.getMessage());
+
+        assertEquals(
+                new BigDecimal("30.00"),
+                currentVolume());
+
+        assertEquals(
+                0,
+                count("refills WHERE slot_id = ?", slotId));
+
+        assertEquals(
+                0,
+                count(
+                        "inventory_transactions WHERE slot_id = ?",
+                        slotId));
+    }
+
+    private void assertRefillAllowed() {
+
+        authenticateAsInventoryStaff();
+
+        refillService.createRefill(refillRequest("5.00"));
+
+        assertEquals(
+                new BigDecimal("35.00"),
+                currentVolume());
+
+        assertEquals(
+                1,
+                count("refills WHERE slot_id = ?", slotId));
+
+        assertEquals(
+                1,
+                count("inventory_transactions WHERE slot_id = ? " + "AND transaction_type = 'REFILL'", slotId));
     }
 }

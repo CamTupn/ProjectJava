@@ -300,29 +300,39 @@ class DispenseIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-
         for (Long orderId : createdOrders) {
+                jdbc.update("""
+                        DELETE FROM inventory_transactions
+                        WHERE execution_id IN (
+                        SELECT id
+                        FROM dispense_executions
+                        WHERE command_id IN (
+                        SELECT id
+                        FROM dispense_commands
+                        WHERE order_id = ?
+                        )
+                        )
+                        """, orderId);
 
-            jdbc.update("""
-                DELETE FROM dispense_executions
-                WHERE command_id IN (
-                    SELECT id
-                    FROM dispense_commands
-                    WHERE order_id = ?
-                )
-                """, orderId);
+                jdbc.update("""
+                        DELETE FROM dispense_executions
+                        WHERE command_id IN (
+                        SELECT id
+                        FROM dispense_commands
+                        WHERE order_id = ?
+                        )
+                        """, orderId);
 
-            jdbc.update("""
-                DELETE FROM dispense_commands
-                WHERE order_id = ?
-                """, orderId);
+                jdbc.update("""
+                        DELETE FROM dispense_commands
+                        WHERE order_id = ?
+                        """, orderId);
 
-            jdbc.update("""
-                DELETE FROM orders
-                WHERE id = ?
-                """, orderId);
+                jdbc.update("""
+                        DELETE FROM orders
+                        WHERE id = ?
+                        """, orderId);
         }
-
         createdOrders.clear();
     }
 

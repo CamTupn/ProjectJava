@@ -20,6 +20,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @WebMvcTest(PaymentController.class)
 @Import(SecurityConfig.class)
@@ -117,5 +118,61 @@ class PaymentControllerSecurityTest {
 
         mockMvc.perform(get("/api/v1/payments"))
                 .andExpect(status().isUnauthorized());
+    }
+
+
+    // =====================================================
+    // KIOSK PAYMENT SECURITY HARDENING
+    // =====================================================
+
+    @Test
+    void tokenForAnotherOrderCannotCreatePayment()
+                    throws Exception {
+
+            KioskTokenService realTokenService = new KioskTokenService(
+                            "unit-test-only-secret-0123456789abcdef");
+
+            String token = realTokenService.issue(10L);
+
+            when(kioskTokenService.verify(token, 11L))
+                            .thenReturn(realTokenService.verify(token, 11L));
+
+            mockMvc.perform(
+                            post("/api/v1/kiosk/orders/11/payments")
+                                            .header("X-Order-Token", token))
+                            .andExpect(status().isNotFound());
+
+            verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void tokenForAnotherOrderCannotReadPayments()
+                    throws Exception {
+
+            KioskTokenService realTokenService = new KioskTokenService(
+                            "unit-test-only-secret-0123456789abcdef");
+
+            String token = realTokenService.issue(10L);
+
+            when(kioskTokenService.verify(token, 11L))
+                            .thenReturn(realTokenService.verify(token, 11L));
+
+            mockMvc.perform(
+                            get("/api/v1/kiosk/orders/11/payments")
+                                            .header("X-Order-Token", token))
+                            .andExpect(status().isNotFound());
+
+            verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void missingKioskTokenCannotReadPayments()
+                    throws Exception {
+
+            mockMvc.perform(
+                            get("/api/v1/kiosk/orders/10/payments"))
+                            .andExpect(status().isNotFound());
+
+            verifyNoInteractions(paymentService);
     }
 }

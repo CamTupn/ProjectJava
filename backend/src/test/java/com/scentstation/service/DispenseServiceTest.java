@@ -135,6 +135,7 @@ class DispenseServiceTest {
                 new DispenseCommand();
 
         command.setId(50L);
+        command.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
         command.setCommandToken("command-50");
         command.setMachine(machine);
         command.setSlot(slot);
@@ -883,5 +884,37 @@ class DispenseServiceTest {
             service.cancelExpiredPending(50L,now.minusMinutes(5));
             assertEquals( DispenseCommandStatus.SENT,command.getStatus());
             verify(commandRepository, never()).save(any());
+    }
+
+    @Test
+    void doesNotClaimExpiredPendingCommand() {
+
+            order.setStatus("DISPENSING");
+
+            DispenseCommand command = createCommand(DispenseCommandStatus.PENDING);
+
+            command.setCreatedAt(
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10));
+
+            prepareDispatch(command);
+            DispenseCommand result = service.claimForDispatch(50L);
+            assertNull(result);
+            assertEquals(DispenseCommandStatus.PENDING, command.getStatus());
+            assertNull(command.getSentAt());
+            verify(commandRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void doesNotClaimCommandWithoutCreatedAt() {
+
+            order.setStatus("DISPENSING");
+            DispenseCommand command = createCommand(DispenseCommandStatus.PENDING);
+            command.setCreatedAt(null);
+            prepareDispatch(command);
+            DispenseCommand result = service.claimForDispatch(50L);
+            assertNull(result);
+            assertEquals(DispenseCommandStatus.PENDING, command.getStatus());
+            assertNull(command.getSentAt());
+            verify(commandRepository, never()).saveAndFlush(any());
     }
 }

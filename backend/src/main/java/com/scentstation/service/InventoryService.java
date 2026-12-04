@@ -18,6 +18,7 @@ import com.scentstation.repository.InventoryLockRepository.DispenseExecutionView
 import com.scentstation.repository.InventoryTransactionRepository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -237,7 +238,7 @@ public class InventoryService implements InventoryPort {
                 refillId,
                 executionId,
                 orderId,
-                LocalDateTime.now()
+                LocalDateTime.now(ZoneOffset.UTC)
         );
         eventPublisher.publishEvent(event);
         return event;

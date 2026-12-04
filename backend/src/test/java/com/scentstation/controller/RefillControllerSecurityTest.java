@@ -1,7 +1,6 @@
 package com.scentstation.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -54,7 +53,7 @@ class RefillControllerSecurityTest {
             "PLATFORM_SUPER_ADMIN, 201",
             "BRAND_ADMIN, 201",
             "INVENTORY_STAFF, 201",
-            "OPERATIONS_MANAGER, 403",
+            "OPERATIONS_MANAGER, 201",
             "TECHNICIAN, 403",
             "PUBLIC_KIOSK, 403"
     })
@@ -158,11 +157,47 @@ class RefillControllerSecurityTest {
     }
 
     @Test
-    void listWithoutSlotIdReachesServiceWhichReturns400() throws Exception {
-        org.mockito.Mockito.when(refillService.getRefillsBySlot(any(), any()))
-                .thenThrow(new IllegalArgumentException("slotId is required"));
-
-        mockMvc.perform(get(REFILLS_URL).with(user("u").roles("BRAND_ADMIN")))
-                .andExpect(status().isBadRequest());
+    void listWithoutSlotIdIsRejectedBeforeService()
+                    throws Exception {
+            mockMvc.perform(get(REFILLS_URL)
+                .with(user("u").roles("BRAND_ADMIN")))
+                 .andExpect(status().isBadRequest());
+            verifyNoInteractions(refillService);
     }
+
+
+    @Test
+    void listWithInvalidSlotIdTypeReturns400()
+                    throws Exception {
+
+            mockMvc.perform(get(REFILLS_URL)
+                .param("slotId", "abc")
+                .with(user("u").roles("INVENTORY_STAFF")))
+                .andExpect(status().isBadRequest());
+            verifyNoInteractions(refillService);
+    }
+
+    @Test
+    void listWithInvalidLimitTypeReturns400()
+                    throws Exception {
+
+            mockMvc.perform(get(REFILLS_URL)
+                        .param("slotId", "40")
+                        .param("limit", "abc")
+                        .with(user("u").roles("INVENTORY_STAFF")))
+                        .andExpect(status().isBadRequest());
+            verifyNoInteractions(refillService);
+    }
+
+    @Test
+    void listWithoutLimitUsesServiceDefault()
+                    throws Exception {
+
+            mockMvc.perform(get(REFILLS_URL)
+                        .param("slotId", "40")
+                        .with(user("u").roles("INVENTORY_STAFF")))
+                        .andExpect(status().isOk());
+            verify(refillService).getRefillsBySlot(40L, null);
+    }
+
 }
