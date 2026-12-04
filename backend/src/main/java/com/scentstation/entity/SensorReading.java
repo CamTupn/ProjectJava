@@ -2,8 +2,10 @@ package com.scentstation.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 @Entity
 @Table(name = "sensor_readings")
@@ -18,9 +20,6 @@ public class SensorReading {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
-
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "machine_id", nullable = false)
     private Machine machine;
@@ -29,24 +28,27 @@ public class SensorReading {
     @JoinColumn(name = "slot_id")
     private MachineSlot slot;
 
-    @Column(name = "measured_volume_ml")
-    private Integer measuredVolumeMl;
+    @Column(name = "sensor_type", nullable = false, length = 50)
+    private String sensorType;
 
-    @Column(name = "temperature_c", precision = 5, scale = 2)
-    private BigDecimal temperatureC;
+    @Column(
+        name = "sensor_value",
+        nullable = false,
+        precision = 12,
+        scale = 4
+    )
+    private BigDecimal sensorValue;
 
-    @Column(name = "humidity_pct", precision = 5, scale = 2)
-    private BigDecimal humidityPct;
+    @Column(name = "unit", length = 30)
+    private String unit;
 
     @Column(name = "recorded_at", nullable = false)
-    private Instant recordedAt;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt;
+    private LocalDateTime recordedAt;
 
     @PrePersist
     protected void onCreate() {
-        if (this.createdAt == null) this.createdAt = Instant.now();
-        if (this.recordedAt == null) this.recordedAt = this.createdAt;
+        if (recordedAt == null) {
+            recordedAt = LocalDateTime.now(ZoneOffset.UTC);
+        }
     }
 }

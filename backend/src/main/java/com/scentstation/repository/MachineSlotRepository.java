@@ -25,6 +25,13 @@ public interface MachineSlotRepository extends JpaRepository<MachineSlot, Long> 
     Optional<MachineSlot> findByIdForUpdate(
                     @Param("id") Long id);
 
+    @Query("""
+                    SELECT s.machine.id, s.id
+                    FROM MachineSlot s
+                    ORDER BY s.machine.id ASC, s.id ASC
+                    """)
+    List<Object[]> findStockAlertCandidates();
+
     boolean existsByMachine_IdAndSlotNumber(
             Long machineId,
             Integer slotNumber

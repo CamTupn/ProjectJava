@@ -62,6 +62,9 @@ class DispenseIntegrationTest {
     private Long productId;
     private Long tenantId;
 
+    private Map<String, Object> machineBefore;
+    private Map<String, Object> slotBefore;
+
     private String productName;
     private BigDecimal price;
     private BigDecimal volume;
@@ -166,8 +169,7 @@ class DispenseIntegrationTest {
                         ON s.machine_id = m.id
                     JOIN products p
                         ON p.id = s.product_id
-                    WHERE m.connection_status = 'ONLINE'
-                      AND m.operational_status = 'ACTIVE'
+                    WHERE m.operational_status = 'ACTIVE'
                       AND s.status IN (
                           'AVAILABLE', 'LOW_STOCK'
                       )
@@ -202,6 +204,28 @@ class DispenseIntegrationTest {
         slotId = number(row, "slot_id");
         productId = number(row, "product_id");
         tenantId = number(row, "tenant_id");
+
+        // Save original machine state.
+        machineBefore = jdbc.queryForMap("""
+                        SELECT connection_status, last_ping_at
+                        FROM machines
+                        WHERE id = ?
+                        """, machineId);
+
+        // Save original slot state.
+        slotBefore = jdbc.queryForMap("""
+                        SELECT current_volume_ml, status
+                        FROM machine_slots
+                        WHERE id = ?
+                        """, slotId);
+
+        // Prepare an online machine for dispense testing.
+        jdbc.update("""
+                        UPDATE machines
+                        SET connection_status = 'ONLINE',
+                            last_ping_at = UTC_TIMESTAMP()
+                        WHERE id = ?
+                        """, machineId);
 
         productName =
                 (String) row.get("product_name");
@@ -334,6 +358,31 @@ class DispenseIntegrationTest {
                         """, orderId);
         }
         createdOrders.clear();
+        // Restore original slot state.
+        if (slotBefore != null && slotId != null) {
+                jdbc.update("""
+                                UPDATE machine_slots
+                                SET current_volume_ml = ?,
+                                    status = ?
+                                WHERE id = ?
+                                """,
+                                slotBefore.get("current_volume_ml"),
+                                slotBefore.get("status"),
+                                slotId);
+        }
+
+        // Restore original machine state.
+        if (machineBefore != null && machineId != null) {
+                jdbc.update("""
+                                UPDATE machines
+                                SET connection_status = ?,
+                                    last_ping_at = ?
+                                WHERE id = ?
+                                """,
+                                machineBefore.get("connection_status"),
+                                machineBefore.get("last_ping_at"),
+                                machineId);
+        }
     }
 
     // 1. Verify test environment

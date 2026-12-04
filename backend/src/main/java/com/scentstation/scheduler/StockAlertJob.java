@@ -1,53 +1,59 @@
 package com.scentstation.scheduler;
 
-import com.scentstation.entity.AlertType;
-import com.scentstation.entity.MachineSlot;
 import com.scentstation.repository.MachineSlotRepository;
-import com.scentstation.service.AlertService;
+import com.scentstation.service.StockAlertService;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 @Component
+@ConditionalOnProperty(
+        name = "monitoring.scheduler.enabled",
+        havingValue = "true",
+        matchIfMissing = false
+)
 @RequiredArgsConstructor
 @Slf4j
 public class StockAlertJob {
 
     private final MachineSlotRepository machineSlotRepository;
-    private final AlertService alertService;
+    private final StockAlertService stockAlertService;
 
-    // TODO: Đối chiếu ngưỡng LOW_STOCK (ml) trong Issue #53
-    @Value("${monitoring.stock.low-threshold-ml:50}")
-    private int lowStockThresholdMl;
-
-    @Scheduled(fixedDelayString = "${monitoring.stock.check-interval-ms:60000}")
-    @Transactional
+    @Scheduled(
+        fixedDelayString =
+            "${monitoring.stock.check-interval-ms:60000}"
+    )
     public void checkSlotStockLevels() {
-        List<MachineSlot> slots = machineSlotRepository.findAll();
 
-        for (MachineSlot slot : slots) {
-            BigDecimal currentMl = slot.getCurrentVolumeMl();
-            if (currentMl == null) continue;
+        List<Object[]> candidates =
+                machineSlotRepository.findStockAlertCandidates();
 
-            if (currentMl.compareTo(BigDecimal.ZERO) == 0) {
-                alertService.createIfAbsent(
-                        slot.getMachine(),
-                        slot,
-                        AlertType.EMPTY_SLOT,
-                        "Slot " + slot.getSlotNumber() + " đã hết nước hoa (0 ml)"
+        for (Object[] candidate : candidates) {
+
+            Long machineId = (Long) candidate[0];
+            Long slotId = (Long) candidate[1];
+
+            try {
+
+                stockAlertService.reconcileSlot(
+                        machineId,
+                        slotId
                 );
-            } else if (currentMl.compareTo(BigDecimal.valueOf(lowStockThresholdMl)) <= 0) {
-                alertService.createIfAbsent(
-                        slot.getMachine(),
-                        slot,
-                        AlertType.LOW_STOCK,
-                        "Slot " + slot.getSlotNumber() + " sắp hết nước hoa (còn " + currentMl.stripTrailingZeros().toPlainString() + " ml)"
+
+            } catch (Exception e) {
+
+                log.error(
+                        "Stock alert reconciliation failed: "
+                                + "machineId={}, slotId={}",
+                        machineId,
+                        slotId,
+                        e
                 );
             }
         }

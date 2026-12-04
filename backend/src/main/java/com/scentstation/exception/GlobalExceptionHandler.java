@@ -10,6 +10,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -135,6 +136,21 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    // Handle explicit HTTP status exceptions
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiResponse<Void>> handleResponseStatusException(
+                    ResponseStatusException ex) {
+
+            String message = ex.getReason() != null
+                            ? ex.getReason()
+                            : "Request failed";
+
+            return ResponseEntity
+                            .status(ex.getStatusCode())
+                            .body(ApiResponse.error(
+                                            message,
+                                            Map.of()));
+    }
     // Handle unexpected exceptions (500)
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(

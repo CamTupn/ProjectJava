@@ -13,16 +13,35 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface MonitoringLockRepository extends JpaRepository<Machine, Long> {
+public interface MonitoringLockRepository
+        extends JpaRepository<Machine, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select m from Machine m where m.id = :id")
-    Optional<Machine> findByIdForUpdate(@Param("id") Long id);
+    @Query("""
+        SELECT m
+        FROM Machine m
+        WHERE m.id = :id
+        """)
+    Optional<Machine> findByIdForUpdate(
+            @Param("id") Long id
+    );
 
-    @Query("select m from Machine m where m.connectionStatus = 'ONLINE' and m.lastPingAt < :cutoff")
-    List<Machine> findOnlineMachinesTimedOut(@Param("cutoff") LocalDateTime cutoff);
+    @Query("""
+        SELECT m.id
+        FROM Machine m
+        WHERE m.connectionStatus = 'ONLINE'
+          AND m.lastPingAt IS NOT NULL
+          AND m.lastPingAt < :cutoff
+        ORDER BY m.id ASC
+        """)
+    List<Long> findOnlineMachineIdsTimedOut(
+            @Param("cutoff") LocalDateTime cutoff
+    );
 
     List<Machine> findByTenantId(Long tenantId);
 
-    Optional<Machine> findByIdAndTenantId(Long id, Long tenantId);
+    Optional<Machine> findByIdAndTenantId(
+            Long id,
+            Long tenantId
+    );
 }

@@ -4,7 +4,7 @@ import com.scentstation.entity.AlertStatus;
 import com.scentstation.entity.AlertType;
 import lombok.Builder;
 import lombok.Data;
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 @Data
 @Builder
@@ -15,12 +15,16 @@ public class AlertResponse {
     private String machineCode;
     private Long slotId;
     private Integer slotNumber;
+    private Long deviceEventId;
+    private Long assignedToUserId;
     private AlertType type;
-    private AlertStatus status;
+    private String severity;
+    private String title;
     private String message;
-    private Long acknowledgedBy;
-    private Instant acknowledgedAt;
-    private Long resolvedBy;
-    private Instant resolvedAt;
-    private Instant createdAt;
+    private AlertStatus status;
+    private LocalDateTime triggeredAt;
+    private LocalDateTime acknowledgedAt;
+    private LocalDateTime resolvedAt;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

@@ -15,11 +15,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -34,180 +37,416 @@ public class MonitoringService {
     private final AlertService alertService;
     private final MonitoringMapper mapper;
 
-    // TODO: Đối chiếu ngưỡng lệch tồn kho trong Issue #53
     @Value("${monitoring.inventory-mismatch-tolerance-ml:15}")
     private int inventoryMismatchToleranceMl;
 
+    // =====================================================
+    // HEARTBEAT
+    // =====================================================
+
     @Transactional
     public void processHeartbeat(Heartbeat hb) {
-        // TODO: Đối chiếu tên getter trong contract/Heartbeat.java (vd: getMachineId(), getDeviceIdentity(), getTimestamp())
-        Machine machine = lockRepository.findByIdForUpdate(hb.getMachineId())
-                .orElseThrow(() -> new IllegalArgumentException("Machine không tồn tại: " + hb.getMachineId()));
 
-        if (!machine.getDeviceIdentity().equals(hb.getDeviceIdentity())) {
-            log.warn("Heartbeat sai deviceIdentity: machineId={}, expected={}, actual={}",
-                    machine.getId(), machine.getDeviceIdentity(), hb.getDeviceIdentity());
+        Machine machine = lockRepository
+                .findByIdForUpdate(hb.machineId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Machine not found: " + hb.machineId()
+                        )
+                );
+
+        if (!isValidDevice(machine, hb.deviceIdentity())) {
             return;
         }
 
-        Instant eventTs = hb.getTimestamp() != null ? hb.getTimestamp() : Instant.now();
-        LocalDateTime eventLocal = LocalDateTime.ofInstant(eventTs, ZoneOffset.UTC);
-        if (machine.getLastPingAt() != null && eventLocal.isBefore(machine.getLastPingAt())) {
-            log.debug("Bỏ qua Heartbeat cũ hơn lastPingAt: machineId={}", machine.getId());
+        LocalDateTime eventTime = toUtc(hb.timestamp());
+
+        if (machine.getLastPingAt() != null
+                && eventTime.isBefore(machine.getLastPingAt())) {
+
+            log.debug(
+                    "Outdated heartbeat ignored: machineId={}",
+                    machine.getId()
+            );
+
             return;
         }
 
-        machine.setLastPingAt(eventLocal);
+        machine.setLastPingAt(eventTime);
         machine.setConnectionStatus("ONLINE");
-        // Tuyệt đối KHÔNG sửa operationalStatus
+
+        // Do not modify operationalStatus.
+
         lockRepository.save(machine);
 
-        alertService.resolveByType(machine, AlertType.MACHINE_OFFLINE);
+        alertService.resolveByType(
+                machine,
+                AlertType.MACHINE_OFFLINE
+        );
     }
+
+    // =====================================================
+    // TELEMETRY
+    // =====================================================
 
     @Transactional
     public void processTelemetry(Telemetry telemetry) {
-        // TODO: Đối chiếu tên getter trong contract/Telemetry.java
-        Machine machine = lockRepository.findById(telemetry.getMachineId())
-                .orElseThrow(() -> new IllegalArgumentException("Machine không tồn tại: " + telemetry.getMachineId()));
+
+        Machine machine = lockRepository
+                .findByIdForUpdate(telemetry.machineId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Machine not found: "
+                                        + telemetry.machineId()
+                        )
+                );
+
+        if (!isValidDevice(
+                machine,
+                telemetry.deviceIdentity()
+        )) {
+            return;
+        }
+
+        if (telemetry.sensorType() == null
+                || telemetry.sensorType().isBlank()
+                || telemetry.sensorValue() == null) {
+
+            log.warn(
+                    "Invalid telemetry: machineId={}",
+                    machine.getId()
+            );
+
+            return;
+        }
 
         MachineSlot slot = null;
-        if (telemetry.getSlotId() != null) {
-            slot = machineSlotRepository.findById(telemetry.getSlotId())
-                    .orElseThrow(() -> new IllegalArgumentException("Slot không tồn tại: " + telemetry.getSlotId()));
 
-            if (!slot.getMachine().getId().equals(machine.getId())) {
-                log.warn("Telemetry từ chối do slot {} không thuộc machine {}", slot.getId(), machine.getId());
+        if (telemetry.slotId() != null) {
+
+            slot = machineSlotRepository
+                    .findById(telemetry.slotId())
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "Slot not found: "
+                                            + telemetry.slotId()
+                            )
+                    );
+
+            if (!machine.getId().equals(
+                    slot.getMachine().getId()
+            )) {
+
+                log.warn(
+                        "Telemetry rejected: slot {} does not belong to machine {}",
+                        slot.getId(),
+                        machine.getId()
+                );
+
                 return;
             }
         }
 
         SensorReading reading = SensorReading.builder()
-                .tenantId(machine.getTenantId())
                 .machine(machine)
                 .slot(slot)
-                .measuredVolumeMl(telemetry.getMeasuredVolumeMl())
-                .temperatureC(telemetry.getTemperatureC())
-                .humidityPct(telemetry.getHumidityPct())
-                .recordedAt(telemetry.getTimestamp() != null ? telemetry.getTimestamp() : Instant.now())
+                .sensorType(telemetry.sensorType())
+                .sensorValue(telemetry.sensorValue())
+                .unit(telemetry.unit())
+                .recordedAt(toUtc(telemetry.timestamp()))
                 .build();
 
-        // Lưu cảm biến, tuyệt đối KHÔNG ghi vào slot.setCurrentVolumeMl(...)
         sensorReadingRepository.save(reading);
 
-        if (slot != null && telemetry.getMeasuredVolumeMl() != null && slot.getCurrentVolumeMl() != null) {
-            java.math.BigDecimal measured = java.math.BigDecimal.valueOf(telemetry.getMeasuredVolumeMl());
-            java.math.BigDecimal diff = slot.getCurrentVolumeMl().subtract(measured).abs();
-            if (diff.compareTo(java.math.BigDecimal.valueOf(inventoryMismatchToleranceMl)) > 0) {
-                alertService.createIfAbsent(
-                        machine,
-                        slot,
-                        AlertType.INVENTORY_MISMATCH,
-                        String.format("Lệch tồn kho tại slot %d: hệ thống=%sml, cảm biến=%dml",
-                                slot.getSlotNumber(), slot.getCurrentVolumeMl().stripTrailingZeros().toPlainString(), telemetry.getMeasuredVolumeMl())
-                );
-            }
+        // Sensor readings must never overwrite inventory.
+
+        if (slot != null && isVolumeTelemetry(telemetry)) {
+            checkInventoryMismatch(
+                    machine,
+                    slot,
+                    telemetry.sensorValue()
+            );
         }
     }
 
+    // =====================================================
+    // INVENTORY MISMATCH
+    // =====================================================
+
+    private void checkInventoryMismatch(
+            Machine machine,
+            MachineSlot slot,
+            BigDecimal measuredVolume
+    ) {
+
+        if (slot.getCurrentVolumeMl() == null
+                || measuredVolume == null
+                || measuredVolume.signum() < 0) {
+            return;
+        }
+
+        BigDecimal systemVolume =
+                slot.getCurrentVolumeMl();
+
+        BigDecimal difference = systemVolume
+                .subtract(measuredVolume)
+                .abs();
+
+        BigDecimal tolerance =
+                BigDecimal.valueOf(
+                        inventoryMismatchToleranceMl
+                );
+
+        if (difference.compareTo(tolerance) > 0) {
+
+            alertService.createIfAbsent(
+                    machine,
+                    slot,
+                    AlertType.INVENTORY_MISMATCH,
+                    String.format(
+                            "Inventory mismatch at slot %d: "
+                                    + "system=%s ml, sensor=%s ml",
+                            slot.getSlotNumber(),
+                            systemVolume.toPlainString(),
+                            measuredVolume.toPlainString()
+                    )
+            );
+        }
+    }
+
+    private boolean isVolumeTelemetry(Telemetry telemetry) {
+
+            if (telemetry.sensorType() == null) {
+                    return false;
+            }
+
+            String sensorType = telemetry.sensorType()
+                            .trim()
+                            .toUpperCase(Locale.ROOT);
+
+            boolean volumeSensor = switch (sensorType) {
+                    case "VOLUME",
+                                    "VOLUME_ML",
+                                    "LIQUID_LEVEL",
+                                    "LIQUID_VOLUME",
+                                    "MEASURED_VOLUME_ML",
+                                    "REMAINING_VOLUME_ML" ->
+                            true;
+
+                    default -> false;
+            };
+
+            return volumeSensor
+                            && "ml".equalsIgnoreCase(
+                                            telemetry.unit());
+    }
+
+    // =====================================================
+    // DEVICE FAULT
+    // =====================================================
+
     @Transactional
     public void processDeviceFault(DeviceFault fault) {
-        // TODO: Đối chiếu tên getter trong contract/DeviceFault.java
-        Machine machine = lockRepository.findById(fault.getMachineId())
-                .orElseThrow(() -> new IllegalArgumentException("Machine không tồn tại: " + fault.getMachineId()));
 
-        MachineSlot slot = (fault.getSlotId() != null)
-                ? machineSlotRepository.findById(fault.getSlotId()).orElse(null)
-                : null;
+            Machine machine = lockRepository
+                            .findByIdForUpdate(fault.machineId())
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                            "Machine not found: "
+                                                            + fault.machineId()));
 
-        DeviceEvent event = DeviceEvent.builder()
-                .tenantId(machine.getTenantId())
-                .machine(machine)
-                .slot(slot)
-                .eventType("FAULT")
-                .errorCode(fault.getErrorCode())
-                .severity("ERROR")
-                .message(fault.getMessage())
-                .occurredAt(fault.getTimestamp() != null ? fault.getTimestamp() : Instant.now())
-                .build();
-        deviceEventRepository.save(event);
+            if (!isValidDevice(
+                            machine,
+                            fault.deviceIdentity())) {
+                    return;
+            }
 
-        alertService.createIfAbsent(
-                machine,
-                slot,
-                AlertType.DEVICE_ERROR,
-                "Lỗi thiết bị [" + fault.getErrorCode() + "]: " + fault.getMessage()
-        );
+            String severity = normalizeSeverity(fault.severity());
+
+            DeviceEvent event = DeviceEvent.builder()
+                            .machine(machine)
+                            .eventType("FAULT")
+                            .eventCode(fault.eventCode())
+                            .severity(severity)
+                            .message(fault.message())
+                            .occurredAt(toUtc(fault.timestamp()))
+                            .build();
+
+            DeviceEvent savedEvent = deviceEventRepository.save(event);
+
+            alertService.createIfAbsent(
+                            machine,
+                            null,
+                            AlertType.DEVICE_ERROR,
+                            "Device error [" + fault.eventCode()
+                                            + "]: " + fault.message(),
+                            savedEvent,
+                            severity);
     }
+
+    // =====================================================
+    // DEVICE ACK
+    // =====================================================
 
     @Transactional
     public void processDeviceAck(DeviceAck ack) {
-        // TODO: Đối chiếu getter trong contract/DeviceAck.java
-        Machine machine = lockRepository.findById(ack.getMachineId())
-                .orElseThrow(() -> new IllegalArgumentException("Machine không tồn tại: " + ack.getMachineId()));
+
+        Machine machine = lockRepository
+                .findById(ack.machineId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Machine not found: "
+                                        + ack.machineId()
+                        )
+                );
+
+        if (!isValidDevice(
+                machine,
+                ack.deviceIdentity()
+        )) {
+            return;
+        }
 
         DeviceEvent event = DeviceEvent.builder()
-                .tenantId(machine.getTenantId())
                 .machine(machine)
                 .eventType("ACK")
-                .message("Command acknowledged: " + ack.getCommandId())
-                .occurredAt(ack.getTimestamp() != null ? ack.getTimestamp() : Instant.now())
+                .severity("INFO")
+                .message(
+                        "Command acknowledged: "
+                                + ack.commandId()
+                )
+                .occurredAt(toUtc(ack.timestamp()))
                 .build();
+
         deviceEventRepository.save(event);
     }
+
+    // =====================================================
+    // DEVICE RESULT
+    // =====================================================
 
     @Transactional
     public void processDeviceResult(DeviceResult result) {
-        // TODO: Đối chiếu getter trong contract/DeviceResult.java
-        Machine machine = lockRepository.findById(result.getMachineId())
-                .orElseThrow(() -> new IllegalArgumentException("Machine không tồn tại: " + result.getMachineId()));
+
+        Machine machine = lockRepository
+                .findById(result.machineId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Machine not found: "
+                                        + result.machineId()
+                        )
+                );
+
+        if (!isValidDevice(
+                machine,
+                result.deviceIdentity()
+        )) {
+            return;
+        }
+
+        String severity =
+                "SUCCESS".equalsIgnoreCase(result.status())
+                        ? "INFO"
+                        : "ERROR";
 
         DeviceEvent event = DeviceEvent.builder()
-                .tenantId(machine.getTenantId())
                 .machine(machine)
                 .eventType("RESULT")
-                .message("Command result [" + result.getCommandId() + "]: " + result.getStatus())
-                .occurredAt(result.getTimestamp() != null ? result.getTimestamp() : Instant.now())
+                .eventCode(result.errorCode())
+                .severity(severity)
+                .message(
+                        "Command result ["
+                                + result.commandId()
+                                + "]: "
+                                + result.status()
+                )
+                .occurredAt(toUtc(result.timestamp()))
                 .build();
+
         deviceEventRepository.save(event);
+
+        // Order, payment, dispense and inventory states
+        // remain managed by their respective services.
     }
 
+    // =====================================================
+    // MONITORING OVERVIEW
+    // =====================================================
+
     @Transactional(readOnly = true)
-    public MonitoringOverviewResponse getOverview(Long tenantId) {
-        List<Machine> machines = lockRepository.findByTenantId(tenantId);
+    public MonitoringOverviewResponse getOverview(
+            Long tenantId
+    ) {
+
+        List<Machine> machines =
+                lockRepository.findByTenantId(tenantId);
+
         long total = machines.size();
+
         long online = machines.stream()
-                .filter(m -> "ONLINE".equals(m.getConnectionStatus()))
+                .filter(machine ->
+                        "ONLINE".equals(
+                                machine.getConnectionStatus()
+                        )
+                )
                 .count();
+
         long offline = total - online;
 
-        long openAlerts = alertRepository.countByTenantIdAndStatusIn(tenantId, EnumSet.of(AlertStatus.OPEN));
-        long ackAlerts = alertRepository.countByTenantIdAndStatusIn(tenantId, EnumSet.of(AlertStatus.ACKNOWLEDGED));
+        long openAlerts =
+                alertRepository.countByTenantIdAndStatusIn(
+                        tenantId,
+                        EnumSet.of(AlertStatus.OPEN)
+                );
+
+        long acknowledgedAlerts =
+                alertRepository.countByTenantIdAndStatusIn(
+                        tenantId,
+                        EnumSet.of(AlertStatus.ACKNOWLEDGED)
+                );
 
         return MonitoringOverviewResponse.builder()
                 .totalMachines(total)
                 .onlineMachines(online)
                 .offlineMachines(offline)
-                .activeAlerts(openAlerts + ackAlerts)
+                .activeAlerts(
+                        openAlerts + acknowledgedAlerts
+                )
                 .openAlerts(openAlerts)
-                .acknowledgedAlerts(ackAlerts)
+                .acknowledgedAlerts(acknowledgedAlerts)
                 .build();
     }
 
+    // =====================================================
+    // MACHINE MONITORING
+    // =====================================================
+
     @Transactional(readOnly = true)
-    public MachineMonitoringResponse getMachineMonitoring(Long machineId, Long tenantId) {
-        Machine machine = lockRepository.findByIdAndTenantId(machineId, tenantId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy Machine"));
+    public MachineMonitoringResponse getMachineMonitoring(
+            Long machineId,
+            Long tenantId
+    ) {
+
+        Machine machine = getMachineForTenant(
+                machineId,
+                tenantId
+        );
 
         long activeAlerts = alertRepository
-                .findByTenantIdAndMachineIdOrderByCreatedAtDesc(tenantId, machineId, Pageable.unpaged())
+                .findByTenantIdAndMachineIdOrderByCreatedAtDesc(
+                        tenantId,
+                        machineId,
+                        Pageable.unpaged()
+                )
                 .stream()
-                .filter(a -> AlertService.ACTIVE_STATUSES.contains(a.getStatus()))
+                .filter(alert ->
+                        AlertService.ACTIVE_STATUSES
+                                .contains(alert.getStatus())
+                )
                 .count();
 
         return MachineMonitoringResponse.builder()
                 .machineId(machine.getId())
-                .machineCode(machine.getDeviceIdentity())
+                .machineCode(machine.getMachineCode())
                 .deviceIdentity(machine.getDeviceIdentity())
                 .connectionStatus(machine.getConnectionStatus())
                 .operationalStatus(machine.getOperationalStatus())
@@ -216,21 +455,121 @@ public class MonitoringService {
                 .build();
     }
 
+    // =====================================================
+    // SENSOR READING HISTORY
+    // =====================================================
+
     @Transactional(readOnly = true)
-    public Page<SensorReadingResponse> getSensorReadings(Long machineId, Long tenantId, Pageable pageable) {
-        lockRepository.findByIdAndTenantId(machineId, tenantId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy Machine"));
+    public Page<SensorReadingResponse> getSensorReadings(
+            Long machineId,
+            Long tenantId,
+            Pageable pageable
+    ) {
+
+        getMachineForTenant(machineId, tenantId);
+
         return sensorReadingRepository
-                .findByTenantIdAndMachineIdOrderByRecordedAtDesc(tenantId, machineId, pageable)
+                .findByTenantIdAndMachineIdOrderByRecordedAtDesc(
+                        tenantId,
+                        machineId,
+                        pageable
+                )
                 .map(mapper::toSensorReadingResponse);
     }
 
+    // =====================================================
+    // DEVICE EVENT HISTORY
+    // =====================================================
+
     @Transactional(readOnly = true)
-    public Page<DeviceEventResponse> getDeviceEvents(Long machineId, Long tenantId, Pageable pageable) {
-        lockRepository.findByIdAndTenantId(machineId, tenantId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy Machine"));
+    public Page<DeviceEventResponse> getDeviceEvents(
+            Long machineId,
+            Long tenantId,
+            Pageable pageable
+    ) {
+
+        getMachineForTenant(machineId, tenantId);
+
         return deviceEventRepository
-                .findByTenantIdAndMachineIdOrderByOccurredAtDesc(tenantId, machineId, pageable)
+                .findByTenantIdAndMachineIdOrderByOccurredAtDesc(
+                        tenantId,
+                        machineId,
+                        pageable
+                )
                 .map(mapper::toDeviceEventResponse);
+    }
+
+    // =====================================================
+    // HELPERS
+    // =====================================================
+
+    private Machine getMachineForTenant(
+            Long machineId,
+            Long tenantId
+    ) {
+
+        return lockRepository
+                .findByIdAndTenantId(machineId, tenantId)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Machine not found"
+                        )
+                );
+    }
+
+    private boolean isValidDevice(
+            Machine machine,
+            String deviceIdentity
+    ) {
+
+        if (deviceIdentity == null
+                || deviceIdentity.isBlank()
+                || !Objects.equals(
+                        machine.getDeviceIdentity(),
+                        deviceIdentity
+                )) {
+
+            log.warn(
+                    "Device identity mismatch: machineId={}, expected={}, actual={}",
+                    machine.getId(),
+                    machine.getDeviceIdentity(),
+                    deviceIdentity
+            );
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private LocalDateTime toUtc(Instant timestamp) {
+
+        Instant effectiveTimestamp =
+                timestamp != null
+                        ? timestamp
+                        : Instant.now();
+
+        return LocalDateTime.ofInstant(
+                effectiveTimestamp,
+                ZoneOffset.UTC
+        );
+    }
+
+    private String normalizeSeverity(String severity) {
+
+        if (severity == null || severity.isBlank()) {
+            return "ERROR";
+        }
+
+        return switch (
+                severity.trim().toUpperCase(Locale.ROOT)
+        ) {
+            case "INFO" -> "INFO";
+            case "WARN", "WARNING" -> "WARNING";
+            case "ERROR" -> "ERROR";
+            case "CRITICAL" -> "CRITICAL";
+            default -> "ERROR";
+        };
     }
 }

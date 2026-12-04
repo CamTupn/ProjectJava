@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
@@ -41,11 +42,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(properties = {
         "dispense.scheduler.enabled=false",
+        "monitoring.scheduler.enabled=false",
         "scentstation.mqtt.enabled=true",
         "scentstation.mqtt.username=scentstation-backend",
         "scentstation.mqtt.client-id=dispense-live-integration-test"
 })
 @ActiveProfiles("integration")
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
 @EnabledIfEnvironmentVariable(
         named = "RUN_INTEGRATION_TESTS",
         matches = "true"
@@ -93,6 +98,9 @@ class DispenseMqttIntegrationTest {
     private BigDecimal price;
     private BigDecimal volume;
 
+    private Map<String, Object> machineBefore;
+    private Map<String, Object> slotBefore;
+
     @BeforeEach
     void setUp() throws Exception {
 
@@ -116,6 +124,21 @@ class DispenseMqttIntegrationTest {
                 System.getenv("MQTT_PASSWORD"),
                 "MQTT_PASSWORD is required"
         );
+
+        // Snapshot machine state before preparing test data.
+        machineBefore = jdbc.queryForMap("""
+                        SELECT connection_status, last_ping_at
+                        FROM machines
+                        WHERE id = ?
+                        """, MACHINE_ID);
+
+        // Prepare machine connectivity for dispense testing.
+        jdbc.update("""
+                        UPDATE machines
+                        SET connection_status = 'ONLINE',
+                            last_ping_at = UTC_TIMESTAMP()
+                        WHERE id = ?
+                        """, MACHINE_ID);
 
         var candidates = jdbc.queryForList("""
                 SELECT
@@ -164,26 +187,25 @@ class DispenseMqttIntegrationTest {
 
         Map<String, Object> row = candidates.get(0);
 
-        tenantId =
-                ((Number) row.get("tenant_id")).longValue();
+        tenantId = ((Number) row.get("tenant_id")).longValue();
 
-        slotId =
-                ((Number) row.get("slot_id")).longValue();
+        slotId = ((Number) row.get("slot_id")).longValue();
 
-        productId =
-                ((Number) row.get("product_id")).longValue();
+        slotBefore = jdbc.queryForMap("""
+                SELECT current_volume_ml, status
+                FROM machine_slots
+                WHERE id = ?
+                """, slotId);
 
-        productName =
-                (String) row.get("product_name");
+        productId = ((Number) row.get("product_id")).longValue();
 
-        deviceIdentity =
-                (String) row.get("device_identity");
+        productName = (String) row.get("product_name");
 
-        price =
-                (BigDecimal) row.get("price");
+        deviceIdentity = (String) row.get("device_identity");
 
-        volume =
-                (BigDecimal) row.get("volume_per_spray_ml");
+        price = (BigDecimal) row.get("price");
+
+        volume = (BigDecimal) row.get("volume_per_spray_ml");
 
         String brokerUrl = System.getenv()
                 .getOrDefault(
@@ -643,6 +665,30 @@ class DispenseMqttIntegrationTest {
                             WHERE id = ?
                             """, orderId);
                     }
+
+                        if (slotId != null && slotBefore != null) {
+                                jdbc.update("""
+                                UPDATE machine_slots
+                                SET current_volume_ml = ?,
+                                        status = ?
+                                WHERE id = ?
+                                """,
+                                slotBefore.get("current_volume_ml"),
+                                slotBefore.get("status"),
+                                slotId
+                                );
+                        }
+                        if (machineBefore != null) {
+                                jdbc.update("""
+                                        UPDATE machines
+                                        SET connection_status = ?,
+                                                last_ping_at = ?
+                                        WHERE id = ?
+                                        """,
+                                        machineBefore.get("connection_status"),
+                                        machineBefore.get("last_ping_at"),
+                                        MACHINE_ID);
+                                }
                     messages.clear();
             }
     }

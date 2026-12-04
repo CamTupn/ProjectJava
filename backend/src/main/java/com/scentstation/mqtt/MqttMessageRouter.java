@@ -148,23 +148,23 @@ public class MqttMessageRouter {
                         );
 
                 case "event:DEVICE_FAULT" ->
-                        new DeviceFault(
-                                machineId,
-                                identity,
-                                text(json, "eventCode"),
-                                choice(
-                                        json,
-                                        "severity",
-                                        Set.of(
-                                                "INFO",
-                                                "WARNING",
-                                                "ERROR",
-                                                "CRITICAL"
-                                        )
-                                ),
-                                text(json, "message"),
-                                timestamp
-                        );
+                    new DeviceFault(
+                        machineId,
+                        identity,
+                        text(json, "eventCode"),
+                        text(json, "message"),
+                        choice(
+                                json,
+                                "severity",
+                                Set.of(
+                                        "INFO",
+                                        "WARNING",
+                                        "ERROR",
+                                        "CRITICAL"
+                                )
+                        ),
+                        timestamp
+                );
 
                 default ->
                         throw new IllegalArgumentException(
