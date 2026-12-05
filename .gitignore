@@ -11,6 +11,7 @@ build/
 .env
 .env.*
 !.env.example
+!.env.cloud.example
 
 # Logs
 *.log
@@ -18,3 +19,12 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+# Local Mosquitto credentials and runtime data
+infra/mosquitto/config/passwordfile
+infra/mosquitto/config/aclfile
+infra/mosquitto/data/**
+infra/mosquitto/log/**
+
+# Eclipse Paho MQTT runtime persistence
+/backend/scentstation-backend-tcp*/
+

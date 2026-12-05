@@ -9,8 +9,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+
 import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
@@ -25,13 +27,23 @@ public class InventoryTransaction {
     @JoinColumn(name = "slot_id", nullable = false)
     private MachineSlot slot;
 
+    @Column(name = "order_id")
+    private Long orderId;
+
+    @Column(name = "execution_id")
+    private Long executionId;
+
+    @Column(name = "refill_id")
+    private Long refillId;
+
     @Column(name = "performed_by_user_id")
     private Long performedByUserId;
 
     @Column(name = "transaction_type", nullable = false, length = 30)
     private String transactionType;
 
-    @Column(name = "volume_change_ml", nullable = false, precision = 8, scale = 2)
+    @Column(name = "volume_change_ml", nullable = false,
+            precision = 8, scale = 2)
     private BigDecimal volumeChangeMl;
 
     @Column(name = "notes", columnDefinition = "TEXT")
@@ -41,7 +53,8 @@ public class InventoryTransaction {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    public InventoryTransaction() {}
+    public InventoryTransaction() {
+    }
 
     public Long getId() {
         return id;
@@ -53,6 +66,30 @@ public class InventoryTransaction {
 
     public void setSlot(MachineSlot slot) {
         this.slot = slot;
+    }
+
+    public Long getOrderId() {
+        return orderId;
+    }
+
+    public void setOrderId(Long orderId) {
+        this.orderId = orderId;
+    }
+
+    public Long getExecutionId() {
+        return executionId;
+    }
+
+    public void setExecutionId(Long executionId) {
+        this.executionId = executionId;
+    }
+
+    public Long getRefillId() {
+        return refillId;
+    }
+
+    public void setRefillId(Long refillId) {
+        this.refillId = refillId;
     }
 
     public Long getPerformedByUserId() {

@@ -4,6 +4,11 @@ Tài liệu hướng dẫn thành viên thiết lập môi trường, tải sour
 
 Mục tiêu của tài liệu là giúp thành viên mới có thể tự thiết lập môi trường trên máy cá nhân và chạy được Backend mà không cần tạo lại database hoặc nhập dữ liệu thủ công.
 
+**Lựa chọn môi trường phát triển:**
+
+- Nếu sử dụng Cloud Database chung của nhóm, thực hiện các bước chuẩn bị Java, Git, IDE, clone source code và chuyển đến mục 18 để cấu hình và chạy Backend. Không cần khởi tạo database Local.
+- Nếu sử dụng database Local để phát triển hoặc kiểm thử độc lập, thực hiện theo hướng dẫn từ mục 3 đến mục 7.
+
 ---
 
 ## 1. Giới thiệu Backend
@@ -1121,3 +1126,282 @@ See [Database README](../database/README.md) for migration instructions.
 - [Account Management](../docs/features/account-management.md)
 - [API Specification](../docs/api/api-specification.md)
 - [Test Report](../docs/test-reports/test-report.md)
+
+## 18. Cấu hình và sử dụng Cloud Database (Enzonic MySQL)
+
+ScentStation hỗ trợ sử dụng MySQL Cloud làm cơ sở dữ liệu dùng chung cho các thành viên trong nhóm, phục vụ quá trình phát triển, tích hợp và kiểm thử hệ thống.
+
+Thay vì mỗi thành viên phải tạo database và nhập dữ liệu riêng trên máy cá nhân, các thành viên có thể kết nối đến cùng một Cloud Database để sử dụng dữ liệu đồng bộ.
+
+Hệ thống vẫn hỗ trợ song song hai môi trường:
+
+| Môi trường | Mục đích |
+|---|---|
+| Local Database | Phát triển cá nhân và kiểm thử độc lập |
+| Cloud Database | Phát triển nhóm, đồng bộ dữ liệu và kiểm thử tích hợp |
+
+### 18.1. Thông tin Cloud Database
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Nhà cung cấp | Enzonic |
+| Hệ quản trị cơ sở dữ liệu | MySQL 8.4 |
+| Tên database | `main` |
+| Cổng kết nối | `3306` |
+| Kết nối SSL | Bắt buộc |
+| Spring Boot Profile | `cloud` |
+
+Cloud Database đã được khởi tạo cấu trúc và nhập dữ liệu. Thành viên sử dụng Cloud Database không cần cài đặt MySQL Server trên máy cá nhân hoặc chạy lại các file `schema.sql` và `seed.sql`.
+
+### 18.2. Các file cấu hình
+
+Các file phục vụ kết nối Cloud Database được đặt trong thư mục `backend/`:
+
+```text
+backend/
+├── src/
+│   └── main/
+│       └── resources/
+│           ├── application.properties
+│           └── application-cloud.properties
+├── .env.cloud.example
+├── .env.cloud
+├── run-cloud.ps1
+├── pom.xml
+└── README.md
+```
+
+| File | Chức năng |
+|---|---|
+| `application.properties` | Cấu hình Backend mặc định |
+| `application-cloud.properties` | Cấu hình Backend khi sử dụng Cloud Database |
+| `.env.cloud.example` | File mẫu khai báo các biến môi trường |
+| `.env.cloud` | File chứa thông tin kết nối thực tế trên máy cá nhân |
+| `run-cloud.ps1` | Script tự động nạp biến môi trường và khởi động Backend với profile `cloud` |
+
+File `.env.cloud` không được lưu trên GitHub. Mỗi thành viên cần tự tạo file này trên máy cá nhân.
+
+### 18.3. Cấu hình biến môi trường
+
+Mở PowerShell tại thư mục gốc `ProjectJava`.
+
+Di chuyển vào thư mục Backend:
+
+```powershell
+cd backend
+```
+
+Tạo file cấu hình từ file mẫu:
+
+```powershell
+Copy-Item .env.cloud.example .env.cloud
+```
+
+Mở file `.env.cloud` và điền các thông tin tương ứng:
+
+```dotenv
+# Cấu hình Cloud Database
+CLOUD_DB_URL=YOUR_CLOUD_JDBC_URL
+CLOUD_DB_USERNAME=YOUR_DATABASE_USERNAME
+CLOUD_DB_PASSWORD=YOUR_DATABASE_PASSWORD
+
+# Cấu hình JWT
+CLOUD_JWT_SECRET=YOUR_BASE64_JWT_SECRET
+
+# Cấu hình tích hợp Cloud
+CLOUD_MQTT_ENABLED=false
+CLOUD_DISPENSE_SCHEDULER_ENABLED=false
+```
+
+**Giải thích các biến môi trường:**
+
+| Biến môi trường | Ý nghĩa |
+|---|---|
+| `CLOUD_DB_URL` | Địa chỉ JDBC kết nối đến Cloud Database |
+| `CLOUD_DB_USERNAME` | Tài khoản kết nối Cloud Database |
+| `CLOUD_DB_PASSWORD` | Mật khẩu kết nối Cloud Database |
+| `CLOUD_JWT_SECRET` | Khóa bí mật dùng để ký và xác thực JWT |
+| `CLOUD_MQTT_ENABLED` | Bật hoặc tắt kết nối MQTT |
+| `CLOUD_DISPENSE_SCHEDULER_ENABLED` | Bật hoặc tắt bộ lập lịch xử lý lệnh xịt nước hoa |
+
+Liên hệ trưởng nhóm để nhận thông tin kết nối Cloud Database thông qua kênh trao đổi riêng và an toàn.
+
+JWT Secret cần được tạo theo định dạng Base64 như hướng dẫn tại mục 6.3.
+
+**Lưu ý:** Không đưa mật khẩu, JWT Secret hoặc nội dung file `.env.cloud` lên GitHub.
+
+### 18.4. Khởi động Backend với Cloud Database
+
+Đảm bảo Terminal đang đứng tại thư mục `backend`.
+
+Chạy lệnh:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run-cloud.ps1
+```
+
+Script sẽ tự động:
+
+- Đọc các biến môi trường từ file `.env.cloud`.
+- Kích hoạt Spring Boot Profile `cloud`.
+- Khởi động Backend bằng Maven Wrapper.
+- Kết nối đến MySQL Cloud.
+- Kiểm tra cấu trúc database thông qua Hibernate.
+
+Khi khởi động thành công, Terminal sẽ hiển thị các thông báo tương tự:
+
+```text
+Starting ScentStation Backend...
+Active profile: cloud
+
+HikariPool-1 - Start completed.
+
+Tomcat started on port 8080 (http)
+
+Started ScentstationBackendApplication
+```
+
+Địa chỉ Backend:
+
+```text
+http://localhost:8080
+```
+
+API Base URL:
+
+```text
+http://localhost:8080/api/v1
+```
+
+Để dừng Backend, nhấn `Ctrl + C`.
+
+### 18.5. Khởi động Frontend
+
+Mở một Terminal mới tại thư mục gốc `ProjectJava`.
+
+Chạy:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Địa chỉ Frontend:
+
+```text
+http://localhost:5173
+```
+
+Frontend tiếp tục gọi API thông qua Backend đang chạy trên máy cá nhân. Backend chịu trách nhiệm kết nối và truy xuất dữ liệu từ Cloud Database.
+
+Không cần cấu hình thông tin kết nối MySQL Cloud trong Frontend.
+
+### 18.6. Kiểm tra kết nối Cloud Database
+
+Sau khi Backend khởi động thành công, sử dụng Postman để kiểm tra các API:
+
+| Method | Endpoint | Mục đích |
+|---|---|---|
+| GET | `/api/v1/health` | Kiểm tra trạng thái Backend |
+| POST | `/api/v1/auth/login` | Kiểm tra đăng nhập |
+| GET | `/api/v1/tenants` | Kiểm tra dữ liệu thương hiệu |
+| GET | `/api/v1/users` | Kiểm tra dữ liệu người dùng |
+| GET | `/api/v1/locations` | Kiểm tra dữ liệu địa điểm |
+| GET | `/api/v1/products` | Kiểm tra dữ liệu sản phẩm |
+| GET | `/api/v1/machines` | Kiểm tra dữ liệu máy nước hoa |
+
+Các API yêu cầu xác thực cần sử dụng Access Token phù hợp với vai trò của tài khoản.
+
+Có thể sử dụng MySQL Workbench để kết nối trực tiếp đến Cloud Database và đối chiếu dữ liệu sau khi thực hiện các thao tác thêm hoặc cập nhật thông qua API.
+
+### 18.7. Quy định sử dụng Cloud Database chung
+
+Để tránh mất dữ liệu và ảnh hưởng đến công việc của các thành viên khác, cần tuân thủ các quy định sau:
+
+1. Tất cả thành viên sử dụng profile `cloud` sẽ truy cập cùng một database.
+2. Các thao tác thêm, sửa và xóa dữ liệu sẽ ảnh hưởng đến dữ liệu dùng chung.
+3. Không tự ý thực hiện các câu lệnh `DROP`, `TRUNCATE` hoặc thay đổi cấu trúc bảng.
+4. Không chạy lại `schema.sql` hoặc `seed.sql` trên Cloud Database đang hoạt động.
+5. Các thay đổi cấu trúc database phải được thống nhất và thực hiện thông qua migration.
+6. Cần sao lưu dữ liệu trước khi thực hiện các thay đổi quan trọng.
+7. Không sử dụng Cloud Database chung để chạy các bài kiểm thử tự động có thao tác thay đổi hoặc xóa dữ liệu.
+8. Integration Test phải sử dụng database kiểm thử riêng, ví dụ `scentstation_test`.
+9. Không chia sẻ thông tin kết nối database ra bên ngoài nhóm.
+10. Không commit file `.env.cloud` lên GitHub.
+
+### 18.8. Quy định tích hợp MQTT và Dispense Scheduler
+
+Khi nhiều thành viên cùng chạy Backend trên máy cá nhân nhưng sử dụng chung Cloud Database, có thể xảy ra tình trạng nhiều Backend cùng xử lý một nghiệp vụ hoặc gửi lệnh điều khiển thiết bị trùng lặp.
+
+Vì vậy, cấu hình mặc định khi sử dụng Cloud Database là:
+
+```dotenv
+CLOUD_MQTT_ENABLED=false
+CLOUD_DISPENSE_SCHEDULER_ENABLED=false
+```
+
+Trong đó:
+
+- MQTT được tắt mặc định để tránh nhiều Backend cùng kết nối và xử lý thông điệp từ thiết bị.
+- Dispense Scheduler được tắt mặc định nhằm hạn chế nguy cơ nhiều Backend cùng xử lý lệnh xịt nước hoa.
+
+Chỉ bật các chức năng này trên Backend được nhóm chỉ định để thực hiện kiểm thử tích hợp IoT.
+
+Không tự ý bật MQTT hoặc Dispense Scheduler khi đang sử dụng Cloud Database chung.
+
+### 18.9. Kết quả kiểm thử chuyển đổi Cloud Database
+
+Ngày kiểm thử: 01/12/2026.
+
+| Hạng mục kiểm thử | Kết quả |
+|---|---|
+| Khởi tạo và nhập dữ liệu 21 bảng | PASS |
+| Kết nối Spring Boot với Enzonic MySQL | PASS |
+| Kiểm tra cấu trúc database bằng Hibernate | PASS |
+| Đăng nhập và xác thực JWT | PASS |
+| Truy xuất danh sách địa điểm | PASS |
+| Thêm và cập nhật địa điểm | PASS |
+| Đối chiếu dữ liệu trên MySQL Workbench | PASS |
+| Kiểm tra phân quyền theo vai trò trong các trường hợp đã thực hiện | PASS |
+| Kiểm tra cách ly dữ liệu giữa các Tenant | PASS |
+| Frontend truy xuất dữ liệu địa điểm và máy nước hoa | PASS |
+| Khởi động Backend bằng script PowerShell | PASS |
+| Kiểm tra Git Ignore đối với file `.env.cloud` | PASS |
+| Kiểm tra toàn bộ nghiệp vụ Sprint 5 trên Cloud | Chưa thực hiện đầy đủ |
+| Kiểm tra kết nối từ máy của các thành viên khác | Chờ xác nhận |
+
+Các kết quả trên xác nhận môi trường Cloud Database đã hoạt động trên máy thực hiện chuyển đổi và sẵn sàng cho bước kiểm tra kết nối của các thành viên khác.
+
+### 18.10. Một số lỗi thường gặp khi sử dụng Cloud Database
+
+| Lỗi | Nguyên nhân có thể | Cách xử lý |
+|---|---|---|
+| `Access denied for user` | Sai tài khoản hoặc mật khẩu | Kiểm tra thông tin trong `.env.cloud` |
+| `Communications link failure` | Mất kết nối mạng hoặc sai địa chỉ Cloud | Kiểm tra Internet và JDBC URL |
+| `Could not resolve placeholder` | Thiếu biến môi trường | Kiểm tra file `.env.cloud` |
+| `Port 8080 was already in use` | Backend khác đang chạy | Dừng Backend cũ trước khi khởi động lại |
+| `401 Unauthorized` | Access Token không hợp lệ hoặc hết hạn | Đăng nhập lại |
+| `403 Forbidden` | Tài khoản không có quyền truy cập | Kiểm tra vai trò của tài khoản |
+| `404 Not Found` | Dữ liệu không tồn tại hoặc nằm ngoài phạm vi Tenant | Kiểm tra ID và Tenant của tài khoản |
+| Dữ liệu tải chậm | Độ trễ kết nối đến Cloud Database | Kiểm tra kết nối mạng và thời gian phản hồi API |
+
+Do Cloud Database được truy cập thông qua Internet, thời gian phản hồi API có thể cao hơn so với database Local.
+
+### 18.11. Checklist dành cho thành viên sử dụng Cloud Database
+
+- [ ] Cài đặt JDK 21 và Git.
+- [ ] Tải source code có hỗ trợ Cloud Database.
+- [ ] Tạo file `.env.cloud` từ `.env.cloud.example`.
+- [ ] Nhận thông tin kết nối từ trưởng nhóm.
+- [ ] Cấu hình đầy đủ các biến môi trường.
+- [ ] Đảm bảo MQTT và Dispense Scheduler được tắt.
+- [ ] Chạy script `run-cloud.ps1`.
+- [ ] Kiểm tra Backend khởi động thành công.
+- [ ] Kiểm tra đăng nhập bằng Postman.
+- [ ] Kiểm tra truy xuất dữ liệu từ Cloud Database.
+- [ ] Khởi động Frontend.
+- [ ] Kiểm tra dữ liệu hiển thị trên giao diện.
+- [ ] Đảm bảo file `.env.cloud` không bị Git theo dõi.
+
+Sau khi hoàn thành các bước trên, thành viên có thể sử dụng Cloud Database chung để tiếp tục phát triển và kiểm thử các chức năng được phân công.

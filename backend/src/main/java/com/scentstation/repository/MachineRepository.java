@@ -5,9 +5,12 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.util.List;
 import java.util.Optional;
+
+import jakarta.persistence.LockModeType;
 
 public interface MachineRepository extends JpaRepository<Machine, Long> {
 
@@ -32,6 +35,11 @@ public interface MachineRepository extends JpaRepository<Machine, Long> {
 
     @EntityGraph(attributePaths = {"location"})
     Optional<Machine> findWithLocationByIdAndTenantId(Long id, Long tenantId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM Machine m WHERE m.id = :id")
+    Optional<Machine> findByIdForUpdate(
+                    @Param("id") Long id);
 
     boolean existsByMachineCode(String machineCode);
 

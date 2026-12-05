@@ -1,17 +1,26 @@
-# MQTT Message Contract (Draft)
+# MQTT wire contract — Sprint 5 integration
 
-Trạng thái: bản nháp, cần nhóm thống nhất.
+MQTT 3.1.1, QoS 1, retain false. Numeric positive database IDs, UTC ISO-8601 timestamp (maximum skew 60 seconds). Device username equals machine ID; backend username scentstation-backend. Broker ACL and database identity checks are both required.
 
-## Topic dự kiến
-- `scentstation/{machineId}/status`
-- `scentstation/{machineId}/command`
-- `scentstation/{machineId}/event`
+Topics: `scentstation/{machineId}/command`, `/status`, `/event`. All payloads contain `type`, `machineId`, `deviceIdentity`, `timestamp`.
 
-## Nguyên tắc
-- Mỗi lệnh có `commandId` duy nhất, định danh máy và khe đích.
-- Thiết bị chống xử lý lặp cùng lệnh.
-- Event phản hồi tham chiếu `commandId` và kết quả thực tế.
-- Timeout không có nghĩa lệnh chắc chắn chưa chạy.
-- Kết quả không xác định cần đối soát; không tự động phun lần hai.
+| Topic suffix | type | Additional fields |
+|---|---|---|
+| command | DISPENSE_COMMAND | commandId, slotId, volumeMl |
+| status | HEARTBEAT | none |
+| status | TELEMETRY | slotId (optional), sensorType, sensorValue, unit |
+| event | DISPENSE_ACK | commandId |
+| event | DISPENSE_RESULT | commandId, status (SUCCESS/FAILED/UNCERTAIN), volumeDispensedMl, errorCode (optional) |
+| event | DEVICE_FAULT | eventCode, severity, message |
 
-Payload JSON chính thức sẽ được bổ sung sau khi backend và IoT thống nhất.
+MQTT is disabled by default. MqttPort throws on publish when disabled.
+
+## Verification Status
+
+Live MQTT transport verification was completed on 2026-11-30 using Eclipse Mosquitto 2.1.4 and Eclipse Paho 1.2.5.
+
+Verified scenarios include authenticated bidirectional communication, device topic isolation, inbound message validation, typed Spring event publication, automatic reconnection, resubscription and Java gateway command publishing through a real broker.
+
+See [TASK-022](../../docs/tasks/TASK-022.md) for implementation details and test evidence.
+
+Cross-module business processing, physical dispensing and inventory updates require separate integration verification.

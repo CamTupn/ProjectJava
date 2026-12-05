@@ -808,3 +808,532 @@ Các chức năng đã được kiểm chứng:
 - Tenant Isolation.
 
 Frontend integration và kiểm thử end-to-end toàn hệ thống sẽ được thực hiện trong giai đoạn tiếp theo.
+
+## TASK-022 — MQTT Device Communication — Test Report
+
+- Sprint: Sprint 5
+- Test date: 2026-11-30
+- Branch: feature/sprint5-backend-integration
+- Module: MQTT Device Communication
+- Verification status: PASSED
+
+### Automated Testing
+
+| Test suite | Tests | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| DatabaseIntegrationTest | 4 | 4 | 0 | 0 | 0 |
+| MqttGatewayIntegrationTest | 1 | 1 | 0 | 0 | 0 |
+| Final backend regression | 437 | 437 | 0 | 0 | 0 |
+
+The individual test results are included in the final regression total and must not be counted twice.
+
+Final Maven execution:
+
+```text
+Tests run: 437, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 58.679 s
+Finished at: 2026-11-30T03:31:15+07:00
+```
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+### Live MQTT Verification
+
+| Test ID | Scenario | Actual result | Status |
+|---|---|---|---|
+| MQTT-01 | Broker startup | Mosquitto started successfully | PASS |
+| MQTT-02 | Backend authentication | Backend connection accepted | PASS |
+| MQTT-03 | Device authentication | Device connection accepted | PASS |
+| MQTT-04 | Invalid credentials | Connection rejected | PASS |
+| MQTT-05 | Anonymous connection | Connection rejected | PASS |
+| MQTT-06 | Cross-device publishing | Publishing rejected by ACL | PASS |
+| MQTT-07 | Spring Boot MQTT connection | Connected and subscribed | PASS |
+| MQTT-08 | HEARTBEAT | Heartbeat event published | PASS |
+| MQTT-09 | TELEMETRY | Telemetry event published | PASS |
+| MQTT-10 | DISPENSE_ACK | DeviceAck event published | PASS |
+| MQTT-11 | DISPENSE_RESULT | DeviceResult event published | PASS |
+| MQTT-12 | DEVICE_FAULT | DeviceFault event published | PASS |
+| MQTT-13 | Incorrect device identity | Message discarded | PASS |
+| MQTT-14 | Mismatched machine ID | Message discarded | PASS |
+| MQTT-15 | Invalid result volume | Message discarded | PASS |
+| MQTT-16 | Unsupported message type | Message discarded | PASS |
+| MQTT-17 | Broker disconnection | Connection loss detected | PASS |
+| MQTT-18 | Automatic reconnection | Backend reconnected | PASS |
+| MQTT-19 | Automatic resubscription | Status and event subscriptions restored | PASS |
+| MQTT-20 | Heartbeat after reconnect | Heartbeat event published | PASS |
+| MQTT-21 | Real Java gateway publishing | Device received command payload | PASS |
+
+Live MQTT verification: 21/21 scenarios passed.
+
+### Real Broker Integration Test
+
+Test class:
+
+`com.scentstation.integration.MqttGatewayIntegrationTest`
+
+Test method:
+
+`publishesCommandThroughRealBroker`
+
+The test invokes the actual Java MqttGateway and sends a command through an authenticated Mosquitto broker to a test device client.
+
+Observed output:
+
+```text
+REAL MQTT INTEGRATION TEST PASSED
+Topic: scentstation/1/command
+
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+```
+
+Received command fields:
+
+| Field | Observed value |
+|---|---|
+| type | DISPENSE_COMMAND |
+| commandId | Unique integration test command ID |
+| machineId | 1 |
+| deviceIdentity | scent-device-0001 |
+| slotId | 1 |
+| volumeMl | 0.5 |
+| timestamp | UTC ISO-8601 timestamp |
+
+The test verifies MQTT command transport. It does not execute a physical spray.
+
+### Message Routing Evidence
+
+The Spring Boot backend successfully published the following typed events:
+
+```text
+MQTT event published: type=Heartbeat, machineId=1
+MQTT event published: type=Telemetry, machineId=1
+MQTT event published: type=DeviceAck, machineId=1
+MQTT event published: type=DeviceResult, machineId=1
+MQTT event published: type=DeviceFault, machineId=1
+```
+
+Invalid messages were rejected with the following validation reasons:
+
+```text
+Unknown device
+Machine mismatch
+Invalid result volume
+Unsupported message type/topic
+```
+
+### Connection Recovery Evidence
+
+The broker was restarted while the Spring Boot backend remained running.
+
+Observed recovery sequence:
+
+```text
+MQTT connection lost; automatic reconnect is enabled
+
+MQTT reconnected to tcp://127.0.0.1:1883;
+subscribed to device status and events
+
+MQTT event published: type=Heartbeat, machineId=1
+```
+
+The backend recovered its MQTT connection and subscriptions without requiring an application restart.
+
+### Issues Encountered and Resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| MySQL authentication failure | Corrected test database credentials | Resolved |
+| MQTT device authentication failure | Corrected device credentials | Resolved |
+| MQTT backend authentication failure | Corrected backend credentials | Resolved |
+| Spring ApplicationContext startup failure | Applied integration profile to contextLoads test | Resolved |
+| Paho runtime persistence directory appeared in Git status | Added runtime directory to .gitignore | Resolved |
+
+The contextLoads test now uses the integration database instead of the default application database configuration.
+
+### Security Verification
+
+- Anonymous connections rejected.
+- Invalid credentials rejected.
+- Cross-device topic publishing rejected.
+- Device identity validated against the database.
+- MQTT passwordfile and local ACL excluded from Git.
+- Mosquitto runtime data and logs excluded from Git.
+- Paho runtime persistence directory excluded from Git.
+- Broker restricted to localhost for development.
+
+### Acceptance Criteria Evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Live MQTT communication | PASS |
+| Authentication and device isolation | PASS |
+| Incoming message validation | PASS |
+| Typed event publication | PASS |
+| Automatic reconnection | PASS |
+| Automatic resubscription | PASS |
+| Real broker command publishing | PASS |
+| Full backend regression | PASS — 437/437 |
+| Runtime file exclusion | PASS |
+
+### Limitations
+
+- The MQTT broker uses authenticated local connections without TLS.
+- Live testing uses MQTT test clients rather than physical hardware.
+- QoS 1 does not guarantee exactly-once physical execution.
+- Successful event publication does not prove downstream business processing.
+- The default application profile is not covered by the integration context smoke test.
+- Order, payment, dispense, inventory and monitoring integration require subsequent verification.
+
+### Conclusion
+
+TASK-022 successfully passed MQTT transport verification and the final backend regression.
+
+Final results:
+
+- Live MQTT verification: 21/21 scenarios passed.
+- Real broker integration: 1/1 test passed.
+- Backend regression: 437/437 tests passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+
+The MQTT communication module is ready for integration with the subsequent Sprint 5 business modules.
+
+See [TASK-022 implementation documentation](../tasks/TASK-022.md) and the [MQTT wire contract](../../iot/protocol/mqtt-message-contract.md).
+
+---
+
+## TASK-023 — Kiosk Dispense Control Test Report
+
+### Test execution summary
+
+| Item | Information |
+|---|---|
+| Task | TASK-023 |
+| Module | Kiosk Dispense Control |
+| Integration branch | feature/sprint5-backend-integration |
+| Test database | scentstation_test |
+| MQTT broker | Eclipse Mosquitto |
+| Test completion date | December 1, 2026 |
+| Final result | PASS |
+
+### Automated test results
+
+| Test suite | Tests | Failures | Errors | Skipped | Result |
+|---|---:|---:|---:|---:|---|
+| Targeted dispense suite | 66 | 0 | 0 | 0 | PASS |
+| Real MQTT dispense integration | 3 | 0 | 0 | 0 | PASS |
+| Final backend regression | 506 | 0 | 0 | 0 | PASS |
+
+The targeted and MQTT integration tests are included in the final regression suite and must not be counted again when calculating the total number of tests.
+
+### Targeted dispense verification
+
+The targeted test suite covers the dispense service, dispatch worker, timeout job, controller security and database integration.
+
+The final targeted execution completed successfully:
+
+```text
+Tests run: 66, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 13.063 s
+Finished at: 2026-12-01T01:27:13+07:00
+```
+
+### Database integration verification
+
+The dispense module was tested against the MySQL integration database.
+
+Verification included:
+
+- Command persistence.
+- Execution persistence.
+- Duplicate execution prevention.
+- Transaction rollback.
+- Concurrent command creation for the same order.
+- Concurrent command creation for the same slot.
+- Concurrent worker claim protection.
+
+A concurrency test initially detected that two workers could successfully claim the same command.
+
+The dispatch implementation was corrected to retrieve a scalar candidate projection before acquiring transactional locks and to recheck the command status after locking.
+
+The affected concurrency test passed after the correction.
+
+### Real MQTT integration verification
+
+The dispense module was connected to the real Mosquitto broker using authenticated MQTT clients.
+
+The integration tests exercised command publication and simulated device responses.
+
+| Scenario | Result |
+|---|---|
+| Successful dispensing response | PASS |
+| Duplicate device result | PASS |
+| Failed dispensing response | PASS |
+
+Execution evidence:
+
+```text
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 39.368 s
+Finished at: 2026-12-01T01:39:19+07:00
+```
+
+### Issues encountered and resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| Dispatch worker referenced outdated service methods | Updated worker to use transactional command claiming | Resolved |
+| Timeout job referenced outdated service methods | Updated timeout processing methods | Resolved |
+| Existing unit tests referenced outdated interfaces | Updated test fixtures and service expectations | Resolved |
+| Product test fixture could not use an ID setter | Used ReflectionTestUtils for test fixture initialization | Resolved |
+| Concurrent workers could claim the same command | Introduced scalar candidate projection, transactional locking and status revalidation | Resolved |
+| Background scheduling could interfere with integration tests | Disabled dispense scheduling in the integration test profile | Resolved |
+
+### Final regression evidence
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+Final Maven output:
+
+```text
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 506, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] BUILD SUCCESS
+[INFO]
+[INFO] Total time: 49.064 s
+[INFO] Finished at: 2026-12-01T01:40:52+07:00
+```
+
+### Regression comparison
+
+| Development milestone | Tests passed |
+|---|---:|
+| Account Management | 420 |
+| TASK-022 MQTT Communication | 437 |
+| TASK-023 Dispense Control | 506 |
+
+The final TASK-023 regression contains 69 more tests than the TASK-022 regression baseline.
+
+### Acceptance criteria evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Dispense command management | PASS |
+| Command dispatch validation | PASS |
+| Timeout and pending expiration handling | PASS |
+| Idempotent result processing | PASS |
+| Role-based authorization | PASS |
+| Database transaction verification | PASS |
+| Concurrent command creation protection | PASS |
+| Concurrent worker claim protection | PASS |
+| Real MQTT dispense integration | PASS — 3/3 |
+| Full backend regression | PASS — 506/506 |
+
+### Limitations
+
+- Tests use simulated MQTT devices rather than physical dispensing hardware.
+- Physical exactly-once execution is not guaranteed by MQTT QoS 1.
+- Full payment and order orchestration is not included in this verification.
+- Inventory deduction and monitoring updates require separate integration tests.
+- The default application profile is not covered by the integration profile context smoke test.
+- Credential exclusion must be verified during the final Git review.
+
+### Conclusion
+
+TASK-023 successfully passed its module-level functional, security, database, concurrency and real MQTT integration tests.
+
+Final results:
+
+- Targeted dispense tests: 66/66 passed.
+- Real MQTT dispense integration: 3/3 passed.
+- Full backend regression: 506/506 passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+
+The dispense control module is ready for subsequent Sprint 5 payment, order and inventory integration.
+
+See [TASK-023 implementation documentation](../tasks/TASK-023.md) for implementation details.
+
+---
+
+## TASK-024 — Payment Integration Test Report
+
+### Test execution summary
+
+| Item | Information |
+|---|---|
+| Task | TASK-024 |
+| Module | Payment Integration |
+| Sprint | Sprint 5 |
+| Integration branch | feature/sprint5-backend-integration |
+| Test database | scentstation_test |
+| Payment provider | MOCK |
+| Test completion date | December 3, 2026 |
+| Automated test result | PASS |
+
+### Automated test results
+
+| Test suite | Tests | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| PaymentIntegrationTest | 6 | 6 | 0 | 0 | 0 |
+| Final backend regression | 536 | 536 | 0 | 0 | 0 |
+
+The payment integration tests are included in the final regression total and must not be counted twice.
+
+### Manual API verification — Postman
+
+| Test scenario | Expected | Actual | Result |
+|---|---|---|---|
+| Retrieve payment list | 200 | 200 | PASS |
+| Retrieve valid payment details | 200 | 200 | PASS |
+| Filter payments by order ID | 200 | 200 | PASS |
+| Filter payments by status | 200 | 200 | PASS |
+| Retrieve nonexistent payment | 404 | 404 | PASS |
+| Operations Manager reads payments | 200 | 200 | PASS |
+| Technician reads payments | 403 | 403 | PASS |
+| Inventory Staff reads payments | 403 | 403 | PASS |
+| Management request without JWT | 401 | 401 | PASS |
+| Kiosk request without valid order token | 404 | 404 | PASS |
+
+These results summarize the manual API verification recorded during TASK-024 development. They do not represent a complete end-to-end Kiosk payment workflow.
+
+### Database integration verification
+
+The PaymentIntegrationTest suite was executed against the isolated MySQL integration database.
+
+```text
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+```
+
+Result: 6/6 tests passed.
+
+The individual test method results are not reproduced in this report because the complete Surefire XML breakdown has not been attached.
+
+### Issues encountered and resolution
+
+| Issue | Resolution | Final status |
+|---|---|---|
+| LazyInitializationException when accessing Payment–Order information | Corrected transaction and data retrieval handling | Resolved |
+| Management callback tenant validation | Added processManagementCallback handling | Resolved |
+| Payment integration database configuration | Used isolated MySQL test database | Resolved |
+| Payment endpoint authorization | Updated Kiosk and management security handling | Resolved |
+| HTTP 500 during payment access verification | Corrected payment data access handling | Resolved |
+
+### Security implementation verification
+
+The current implementation includes:
+
+- JWT authentication for management endpoints.
+- Role-based access control.
+- Tenant-scoped payment access.
+- HMAC-SHA256 Kiosk order tokens.
+- Order-specific token validation.
+- Token expiration after 24 hours.
+- Minimum Kiosk secret length of 32 UTF-8 bytes.
+- Constant-time token signature comparison.
+- Mock callback restricted to the demo profile.
+- Validation of supported callback statuses and gateway transaction ID requirements.
+
+The MOCK provider is not a real payment gateway. Its signature request field is not cryptographically verified.
+
+### Final regression evidence
+
+Command:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+Recorded Maven execution summary:
+
+```text
+Tests run: 536, Failures: 0, Errors: 0, Skipped: 0
+
+BUILD SUCCESS
+
+Total time: 01:14 min
+Finished at: 2026-12-03T03:18:24+07:00
+```
+
+### Regression comparison
+
+| Development milestone | Tests passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Sprint 4 final regression | 341 | 0 | 0 | 0 |
+| Account Management | 420 | 0 | 0 | 0 |
+| TASK-022 MQTT Communication | 437 | 0 | 0 | 0 |
+| TASK-023 Dispense Control | 506 | 0 | 0 | 0 |
+| TASK-024 Payment Integration | 536 | 0 | 0 | 0 |
+
+The final TASK-024 regression contains 30 more tests than the TASK-023 baseline.
+
+### Acceptance criteria evaluation
+
+| Acceptance criterion | Result |
+|---|---|
+| Payment module implementation | Implemented |
+| Management Payment API | PASS — recorded API scenarios |
+| Management role authorization | PASS — recorded API scenarios |
+| Invalid Kiosk token rejection | PASS — recorded API scenario |
+| Payment callback validation | Implemented; individual test evidence not reproduced |
+| Payment callback idempotency | Implemented; individual test evidence not reproduced |
+| Payment database integration | PASS — 6/6 |
+| Full backend regression | PASS — 536/536 |
+| Real payment gateway integration | Out of scope |
+| Complete Kiosk payment workflow | Pending TASK-025 |
+| Payment-to-Dispense orchestration | Pending TASK-025 |
+| Inventory deduction | Pending TASK-026 |
+| Final Git credential review | Pending final commit review |
+
+### Limitations
+
+- Payment processing uses a simulated MOCK provider.
+- No real financial transaction is executed.
+- Real gateway signature verification is not implemented.
+- Callback paidAt is not trusted as the successful payment timestamp; the backend generates its own UTC timestamp.
+- Full Order–Payment–Dispense–Inventory integration has not been verified.
+- Dedicated concurrent payment creation and callback verification require individual test evidence before being reported as passed.
+- A successful regression does not imply 100% code coverage.
+- Test results were recorded from the development environment; Maven was not rerun during documentation preparation.
+
+### Conclusion
+
+TASK-024 successfully completed the recorded Payment API verification, database integration testing and final backend regression.
+
+Final results:
+
+- Payment integration tests: 6/6 passed.
+- Full backend regression: 536/536 passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped: 0.
+- Build: SUCCESS.
+
+The Payment module is ready for subsequent integration with the Order and Dispense workflow in TASK-025.
+
+See [TASK-024 implementation documentation](../tasks/TASK-024.md) for implementation details.
