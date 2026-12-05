@@ -68,14 +68,22 @@ public class HeartbeatService {
             return false;
         }
         try {
+            long machineId = Long.parseLong(
+                config.getMachineId()
+            );
+
+            if (machineId <= 0) {
+                throw new IllegalArgumentException(
+                        "Machine ID must be a positive number");
+            }
             String status = (scenario == SimulationScenario.DEVICE_ERROR) ? "FAULT" : "ONLINE";
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("type", "HEARTBEAT");
-            payload.put("machineId", config.getMachineId());
+            payload.put("machineId", machineId);
             payload.put("deviceIdentity", config.getDeviceIdentity());
             payload.put("status", status);
             payload.put("firmwareVersion", config.getFirmwareVersion());
-            payload.put("sentAt", Instant.now().toString());
+            payload.put("timestamp", Instant.now().toString());
 
             String json = objectMapper.writeValueAsString(payload);
             publisher.publishStatus(json);

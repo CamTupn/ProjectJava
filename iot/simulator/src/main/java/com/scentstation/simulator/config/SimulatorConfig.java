@@ -2,6 +2,8 @@ package com.scentstation.simulator.config;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Properties;
@@ -42,7 +44,7 @@ public class SimulatorConfig {
                 props.getProperty("dispense.duration-ms", String.valueOf(config.dispenseDurationMs)).trim());
         config.dataDirectory = props.getProperty("simulator.data-directory", config.dataDirectory).trim();
         config.topicPrefix = props.getProperty("mqtt.topic-prefix", config.topicPrefix).trim();
-
+        config.loadLocalSettings();
         if (args != null) {
             for (String arg : args) {
                 if (arg == null) continue;
@@ -77,6 +79,58 @@ public class SimulatorConfig {
             }
         }
         return config;
+    }
+
+    public void saveLocalSettings() throws IOException {
+        Path settingsPath = Paths.get(
+                dataDirectory, "simulator-settings.properties");
+
+        Files.createDirectories(settingsPath.toAbsolutePath().getParent());
+
+        Properties settings = new Properties();
+
+        settings.setProperty("mqtt.broker-url", brokerUrl);
+        settings.setProperty("simulator.machine-id", machineId);
+        settings.setProperty("simulator.device-identity", deviceIdentity);
+        settings.setProperty("mqtt.username", mqttUsername);
+
+        // MQTT password must never be persisted.
+
+        try (OutputStream out = Files.newOutputStream(settingsPath)) {
+            settings.store(out, "ScentStation Simulator Local Settings");
+        }
+    }
+
+    public void loadLocalSettings() {
+        Path settingsPath = Paths.get(
+                dataDirectory, "simulator-settings.properties");
+
+        if (!Files.isRegularFile(settingsPath)) {
+            return;
+        }
+
+        Properties settings = new Properties();
+
+        try (InputStream in = Files.newInputStream(settingsPath)) {
+            settings.load(in);
+
+            brokerUrl = settings.getProperty(
+                    "mqtt.broker-url", brokerUrl).trim();
+
+            machineId = settings.getProperty(
+                    "simulator.machine-id", machineId).trim();
+
+            deviceIdentity = settings.getProperty(
+                    "simulator.device-identity", deviceIdentity).trim();
+
+            mqttUsername = settings.getProperty(
+                    "mqtt.username", mqttUsername).trim();
+
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println(
+                    "Cannot load simulator local settings: "
+                            + e.getMessage());
+        }
     }
 
     public Path resolveDatabasePath() {

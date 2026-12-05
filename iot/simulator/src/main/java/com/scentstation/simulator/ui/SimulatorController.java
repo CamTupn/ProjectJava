@@ -16,7 +16,8 @@ import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
 import javafx.util.Duration;
-
+import javafx.stage.Stage;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -292,7 +293,31 @@ public class SimulatorController {
     }
 
     private void onConnectionChanged(boolean connected, String reason) {
-        Platform.runLater(() -> updateConnectionBadge(connected, reason));
+        Platform.runLater(() -> {
+            updateConnectionBadge(connected, reason);
+
+            if (connected) {
+                updateWindowTitle();
+
+                try {
+                    config.saveLocalSettings();
+                    appendLog("[CONFIG] Local settings saved.");
+                } catch (IOException e) {
+                    appendLog("[WARN] Cannot save local settings: "
+                            + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void updateWindowTitle() {
+        if (connectionBadgeLabel.getScene() != null
+                && connectionBadgeLabel.getScene().getWindow() instanceof Stage stage) {
+
+            stage.setTitle(
+                    "ScentStation IoT Device Simulator — "
+                            + config.getMachineId());
+        }
     }
 
     private void updateConnectionBadge(boolean connected, String reason) {

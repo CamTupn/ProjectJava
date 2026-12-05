@@ -9,8 +9,8 @@ import com.scentstation.simulator.model.SlotState;
 import com.scentstation.simulator.mqtt.SimulatorMqttPublisher;
 import com.scentstation.simulator.persistence.SlotStateRepository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +21,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public class TelemetryService {
+
     private final SimulatorConfig config;
     private final SimulatorMqttPublisher publisher;
     private final SlotStateRepository slotRepository;
@@ -42,14 +43,24 @@ public class TelemetryService {
         this.slotRepository = slotRepository;
         this.scenarioSupplier = scenarioSupplier;
         this.logger = logger != null ? logger : msg -> {};
+
         this.objectMapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+                .disable(
+                        SerializationFeature.WRITE_DATES_AS_TIMESTAMPS
+                );
     }
 
-    public synchronized void start(ScheduledExecutorService scheduler) {
+    public synchronized void start(
+            ScheduledExecutorService scheduler
+    ) {
         stop();
-        int interval = Math.max(1, config.getTelemetryIntervalSeconds());
+
+        int interval = Math.max(
+                1,
+                config.getTelemetryIntervalSeconds()
+        );
+
         scheduledTask = scheduler.scheduleAtFixedRate(
                 this::publishTelemetryOnce,
                 2,
@@ -66,46 +77,149 @@ public class TelemetryService {
     }
 
     public boolean publishTelemetryOnce() {
-        SimulationScenario scenario = scenarioSupplier.get();
+
+        SimulationScenario scenario =
+                scenarioSupplier.get();
+
         if (scenario == SimulationScenario.OFFLINE) {
             return false;
         }
+
         if (!publisher.isConnected()) {
             return false;
         }
+
         try {
-            List<SlotState> slots = slotRepository.findByMachineId(config.getMachineId());
-            List<Map<String, Object>> slotReadings = new ArrayList<>();
+
+            long machineId = parsePositiveId(
+                    config.getMachineId(),
+                    "machineId"
+            );
+
+            List<SlotState> slots =
+                    slotRepository.findByMachineId(
+                            config.getMachineId()
+                    );
+
+            boolean success = true;
+
+            // Publish machine temperature.
+            publishReading(
+                    machineId,
+                    null,
+                    "TEMPERATURE",
+                    new BigDecimal("24.5"),
+                    "C"
+            );
+
+            // Publish liquid level for each slot.
             for (SlotState slot : slots) {
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("slotId", slot.getSlotId());
-                item.put("fragranceName", slot.getFragranceName());
-                item.put("remainingMl", slot.getRemainingMl());
-                item.put("capacityMl", slot.getCapacityMl());
-                item.put("status", slot.getStatus());
-                slotReadings.add(item);
+
+                try {
+
+                    long slotId = parsePositiveId(
+                            slot.getSlotId(),
+                            "slotId"
+                    );
+
+                    if (slot.getRemainingMl() == null) {
+                        throw new IllegalArgumentException(
+                                "Slot volume must not be null"
+                        );
+                    }
+
+                    publishReading(
+                            machineId,
+                            slotId,
+                            "LIQUID_LEVEL",
+                            slot.getRemainingMl(),
+                            "ml"
+                    );
+
+                } catch (Exception e) {
+
+                    success = false;
+
+                    logger.accept(
+                            "[TELEMETRY] Slot "
+                                    + slot.getSlotId()
+                                    + " failed: "
+                                    + e.getMessage()
+                    );
+                }
             }
 
-            Map<String, Object> readings = new LinkedHashMap<>();
-            readings.put("scenario", scenario.name());
-            readings.put("temperatureCelsius", 24.5);
-            readings.put("humidityPercent", 52.0);
-            readings.put("slots", slotReadings);
+            return success;
 
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("type", "TELEMETRY");
-            payload.put("machineId", config.getMachineId());
-            payload.put("deviceIdentity", config.getDeviceIdentity());
-            payload.put("sensorType", "FLUID_LEVEL_AND_ENV");
-            payload.put("readings", readings);
-            payload.put("occurredAt", Instant.now().toString());
-
-            String json = objectMapper.writeValueAsString(payload);
-            publisher.publishStatus(json);
-            return true;
         } catch (Exception e) {
-            logger.accept("[TELEMETRY] Publish failed: " + e.getMessage());
+
+            logger.accept(
+                    "[TELEMETRY] Publish failed: "
+                            + e.getMessage()
+            );
+
             return false;
+        }
+    }
+
+    private void publishReading(
+            long machineId,
+            Long slotId,
+            String sensorType,
+            BigDecimal sensorValue,
+            String unit
+    ) throws Exception {
+
+        Map<String, Object> payload =
+                new LinkedHashMap<>();
+
+        payload.put("type", "TELEMETRY");
+        payload.put("machineId", machineId);
+        payload.put(
+                "deviceIdentity",
+                config.getDeviceIdentity()
+        );
+
+        if (slotId != null) {
+            payload.put("slotId", slotId);
+        }
+
+        payload.put("sensorType", sensorType);
+        payload.put("sensorValue", sensorValue);
+        payload.put("unit", unit);
+        payload.put(
+                "timestamp",
+                Instant.now().toString()
+        );
+
+        String json =
+                objectMapper.writeValueAsString(payload);
+
+        publisher.publishStatus(json);
+    }
+
+    private long parsePositiveId(
+            String value,
+            String field
+    ) {
+
+        try {
+
+            long id = Long.parseLong(value);
+
+            if (id <= 0) {
+                throw new NumberFormatException();
+            }
+
+            return id;
+
+        } catch (NumberFormatException e) {
+
+            throw new IllegalArgumentException(
+                    field + " must be a positive numeric ID: "
+                            + value,
+                    e
+            );
         }
     }
 }

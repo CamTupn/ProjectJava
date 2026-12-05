@@ -104,4 +104,44 @@ class MqttMessageHandlerTest {
         assertTrue(handler.handleIncomingPayload("scentstation/machine-01/command", negVol).isEmpty());
         verifyNoInteractions(commandService);
     }
+
+    @Test
+    void shouldAcceptBackendDispenseCommandContract() {
+        config.setMachineId("1");
+        config.setDeviceIdentity("scent-device-0001");
+
+        String json = """
+                {
+                    "commandId": "cmd-backend-001",
+                    "machineId": 1,
+                    "deviceIdentity": "scent-device-0001",
+                    "slotId": 1,
+                    "volumeMl": 0.12,
+                    "timestamp": "2026-12-05T17:00:00Z"
+                }
+                """;
+
+        Optional<DispenseCommand> parsed = handler.handleIncomingPayload(
+                "scentstation/1/command",
+                json);
+
+        assertTrue(parsed.isPresent());
+
+        DispenseCommand command = parsed.orElseThrow();
+
+        assertEquals("cmd-backend-001", command.commandId());
+        assertEquals("1", command.machineId());
+        assertEquals("scent-device-0001", command.deviceIdentity());
+        assertEquals("1", command.slotId());
+        assertEquals("DISPENSE", command.commandType());
+
+        assertEquals(
+                0,
+                new BigDecimal("0.12")
+                        .compareTo(command.volumeMl()));
+
+        verify(commandService, times(1))
+                .processCommand(any(DispenseCommand.class));
+    }
+
 }

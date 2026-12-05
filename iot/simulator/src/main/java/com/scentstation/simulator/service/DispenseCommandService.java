@@ -84,22 +84,35 @@ public class DispenseCommandService {
 
         if (claim instanceof ClaimOutcome.Duplicate dup) {
             ProcessedCommand existing = dup.existing();
+
             if (existing.status() == CommandStatus.DONE) {
-                logger.accept("[IDEMPOTENCY] Duplicate DONE commandId=" + command.commandId()
-                        + " -> returning cached result=" + existing.result() + " without re-dispensing.");
+                logger.accept("[IDEMPOTENCY] Duplicate DONE commandId="
+                        + command.commandId()
+                        + " -> returning cached result="
+                        + existing.result()
+                        + " without re-dispensing.");
+
                 publishAckEvent(command.commandId(), "ACCEPTED");
+
                 publishResultEvent(
                         existing.commandId(),
                         existing.slotId(),
                         existing.orderId(),
                         existing.result(),
                         existing.errorCode(),
-                        existing.volumeDispensedMl()
-                );
+                        existing.volumeDispensedMl());
+
+                // Restore cached command result on the simulator UI.
+                listener.onCommandCompleted(existing);
+
             } else {
-                logger.accept("[IDEMPOTENCY] Duplicate commandId=" + command.commandId()
-                        + " is currently " + existing.status() + " -> skipping duplicate execution.");
+                logger.accept("[IDEMPOTENCY] Duplicate commandId="
+                        + command.commandId()
+                        + " is currently "
+                        + existing.status()
+                        + " -> skipping duplicate execution.");
             }
+
             return existing;
         }
 
@@ -221,13 +234,13 @@ public class DispenseCommandService {
         }
         try {
             Map<String, Object> ack = new LinkedHashMap<>();
-            ack.put("type", "ACK");
-            ack.put("machineId", config.getMachineId());
+            ack.put("type", "DISPENSE_ACK");
+            ack.put("machineId", parseMachineId());
             ack.put("deviceIdentity", config.getDeviceIdentity());
             ack.put("eventId", "evt-" + UUID.randomUUID());
             ack.put("commandId", commandId);
             ack.put("status", status);
-            ack.put("occurredAt", Instant.now().toString());
+            ack.put("timestamp", Instant.now().toString());
             publisher.publishEvent(objectMapper.writeValueAsString(ack));
         } catch (Exception e) {
             logger.accept("[EVENT] Failed to publish ACK: " + e.getMessage());
@@ -247,8 +260,8 @@ public class DispenseCommandService {
         }
         try {
             Map<String, Object> res = new LinkedHashMap<>();
-            res.put("type", "RESULT");
-            res.put("machineId", config.getMachineId());
+            res.put("type", "DISPENSE_RESULT");
+            res.put("machineId", parseMachineId());
             res.put("deviceIdentity", config.getDeviceIdentity());
             res.put("eventId", "evt-" + UUID.randomUUID());
             res.put("commandId", commandId);
@@ -256,10 +269,12 @@ public class DispenseCommandService {
             if (orderId != null) {
                 res.put("orderId", orderId);
             }
-            res.put("result", result);
-            res.put("errorCode", errorCode);
+            res.put("status", result);
+            if (errorCode != null) {
+                res.put("errorCode", errorCode);
+            }
             res.put("volumeDispensedMl", volumeDispensedMl);
-            res.put("occurredAt", Instant.now().toString());
+            res.put("timestamp", Instant.now().toString());
             publisher.publishEvent(objectMapper.writeValueAsString(res));
         } catch (Exception e) {
             logger.accept("[EVENT] Failed to publish RESULT: " + e.getMessage());
@@ -272,16 +287,28 @@ public class DispenseCommandService {
         }
         try {
             Map<String, Object> fault = new LinkedHashMap<>();
-            fault.put("type", "FAULT");
-            fault.put("machineId", config.getMachineId());
+            fault.put("type", "DEVICE_FAULT");
+            fault.put("machineId", parseMachineId());
             fault.put("deviceIdentity", config.getDeviceIdentity());
-            fault.put("faultCode", faultCode);
+            fault.put("eventCode", faultCode);
             fault.put("message", message);
-            fault.put("severity", "HIGH");
-            fault.put("occurredAt", Instant.now().toString());
+            fault.put("severity", "ERROR");
+            fault.put("timestamp", Instant.now().toString());
             publisher.publishEvent(objectMapper.writeValueAsString(fault));
         } catch (Exception e) {
             logger.accept("[EVENT] Failed to publish FAULT: " + e.getMessage());
         }
+    }
+
+    private long parseMachineId() {
+        long machineId = Long.parseLong(
+                config.getMachineId());
+
+        if (machineId <= 0) {
+            throw new IllegalArgumentException(
+                    "Machine ID must be a positive number");
+        }
+
+        return machineId;
     }
 }
