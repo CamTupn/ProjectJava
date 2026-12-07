@@ -10,9 +10,14 @@ export default function AdminLayout() {
   const location = useLocation()
 
   // Đóng sidebar khi chuyển trang
-  useEffect(() => {
+  const [previousPathname, setPreviousPathname] = useState(
+    location.pathname
+  )
+
+  if (previousPathname !== location.pathname) {
+    setPreviousPathname(location.pathname)
     setSidebarOpen(false)
-  }, [location.pathname])
+  }
 
   // Khóa cuộn trang khi mở menu mobile
   useEffect(() => {

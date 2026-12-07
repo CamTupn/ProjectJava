@@ -12,10 +12,8 @@ import {
   XCircle,
 } from 'lucide-react'
 
-import {
-  LanguageSwitcher,
-  useKioskLanguage,
-} from '../../kiosk/language'
+import { LanguageSwitcher } from '../../kiosk/language'
+import { useKioskLanguage } from '../../kiosk/useKioskLanguage'
 
 // ==================== TYPES ====================
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import {useMemo, useState } from 'react'
 import { X, Cpu } from 'lucide-react'
 import type {
   Machine,
@@ -22,16 +22,29 @@ export default function MachineForm({
   onClose,
   onSubmit,
 }: MachineFormProps) {
-  const [formData, setFormData] = useState<MachineRequest>({
-    tenantId: tenants[0]?.id ?? 0,
-    locationId: null,
-    machineCode: '',
-    serialNumber: '',
-    deviceIdentity: '',
-    connectionStatus: 'OFFLINE',
-    operationalStatus: 'ACTIVE',
-    firmwareVersion: '',
-  })
+  const [formData, setFormData] = useState<MachineRequest>(() =>
+    initialData
+      ? {
+          tenantId: initialData.tenantId,
+          locationId: initialData.locationId,
+          machineCode: initialData.machineCode,
+          serialNumber: initialData.serialNumber,
+          deviceIdentity: initialData.deviceIdentity,
+          connectionStatus: initialData.connectionStatus,
+          operationalStatus: initialData.operationalStatus,
+          firmwareVersion: initialData.firmwareVersion,
+        }
+      : {
+          tenantId: tenants[0]?.id ?? 0,
+          locationId: null,
+          machineCode: '',
+          serialNumber: '',
+          deviceIdentity: '',
+          connectionStatus: 'OFFLINE',
+          operationalStatus: 'ACTIVE',
+          firmwareVersion: '',
+        },
+  )
 
   const [errors, setErrors] = useState({
     tenantId: '',
@@ -41,8 +54,20 @@ export default function MachineForm({
     firmwareVersion: '',
   })
 
-  useEffect(() => {
-    if (initialData) {
+  const [previousInitialData, setPreviousInitialData] =
+    useState(initialData)
+
+  const [previousDefaultTenantId, setPreviousDefaultTenantId] =
+    useState(tenants[0]?.id ?? 0)
+
+  if (
+    previousInitialData !== initialData ||
+    (!initialData &&
+      previousDefaultTenantId !== (tenants[0]?.id ?? 0))
+  ) {
+    setPreviousInitialData(initialData)
+    setPreviousDefaultTenantId(tenants[0]?.id ?? 0)
+  if (initialData) {
       setFormData({
         tenantId: initialData.tenantId,
         locationId: initialData.locationId,
@@ -65,7 +90,7 @@ export default function MachineForm({
         firmwareVersion: '',
       })
     }
-  }, [initialData, tenants])
+  }
 
   const filteredLocations = useMemo(
     () => locations.filter(

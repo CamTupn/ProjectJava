@@ -8,6 +8,29 @@ interface MachineDetailProps {
   onClose: () => void
 }
 
+  const DetailItem = ({
+    icon,
+    label,
+    value,
+  }: {
+    icon: React.ReactNode
+    label: string
+    value?: string | number | null
+  }) => (
+    <div className="flex items-start gap-3">
+      <div className="mt-0.5 rounded-lg bg-[#f1efff] p-2 text-[#5865f2]">
+        {icon}
+      </div>
+
+      <div className="min-w-0">
+        <p className="text-xs text-[#95877c]">{label}</p>
+        <p className="mt-1 break-words text-sm font-medium text-[#302720]">
+          {value || 'Chưa cập nhật'}
+        </p>
+      </div>
+    </div>
+  )
+
 export default function MachineDetail({
   machine,
   tenantName,
@@ -51,29 +74,6 @@ export default function MachineDetail({
 
     return new Date(date).toLocaleDateString('vi-VN')
   }
-
-  const DetailItem = ({
-    icon,
-    label,
-    value,
-  }: {
-    icon: React.ReactNode
-    label: string
-    value?: string | number | null
-  }) => (
-    <div className="flex items-start gap-3">
-      <div className="mt-0.5 rounded-lg bg-[#f1efff] p-2 text-[#5865f2]">
-        {icon}
-      </div>
-
-      <div className="min-w-0">
-        <p className="text-xs text-[#95877c]">{label}</p>
-        <p className="mt-1 break-words text-sm font-medium text-[#302720]">
-          {value || 'Chưa cập nhật'}
-        </p>
-      </div>
-    </div>
-  )
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

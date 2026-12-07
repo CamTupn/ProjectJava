@@ -7,7 +7,7 @@ import {
   LogOut,
 } from 'lucide-react'
 
-import { useAuth } from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
 
 const ROLE_LABELS = {
   PLATFORM_SUPER_ADMIN: 'Platform Super Admin',

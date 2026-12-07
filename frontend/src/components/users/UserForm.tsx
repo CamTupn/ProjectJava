@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { X, UserPlus, Eye, EyeOff } from 'lucide-react'
 
-import { useAuth, type UserRole } from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
+import { type UserRole } from '../../auth/authTypes'
 import { getApiErrorMessage } from '../../services/apiClient'
 
 import {

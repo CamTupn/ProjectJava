@@ -15,10 +15,8 @@ import {
   XCircle,
 } from 'lucide-react'
 
-import {
-  LanguageSwitcher,
-  useKioskLanguage,
-} from '../../kiosk/language'
+import { LanguageSwitcher } from '../../kiosk/language'
+import { useKioskLanguage } from '../../kiosk/useKioskLanguage'
 
 // ==================== TYPES ====================
 
@@ -110,8 +108,12 @@ export default function DispensingPage() {
 
   const [progress, setProgress] = useState(0)
 
-  const [status, setStatus] =
+  const [demoStatus, setStatus] =
     useState<DispensingStatus>('PROCESSING')
+
+  // Demo only: real dispensing status must come from the backend.
+  const status: DispensingStatus =
+    demoStatus === 'PROCESSING' && progress >= 100 ? 'SUCCESS' : demoStatus
 
   // ==================== DEMO PROCESS ====================
 
@@ -129,11 +131,6 @@ export default function DispensingPage() {
     return () => window.clearInterval(timer)
   }, [canStart, status])
 
-  useEffect(() => {
-    if (progress >= 100 && status === 'PROCESSING') {
-      setStatus('SUCCESS')
-    }
-  }, [progress, status])
 
   // ==================== HELPERS ====================
 

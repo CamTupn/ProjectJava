@@ -7,7 +7,7 @@ import {
   X,
 } from 'lucide-react'
 
-import { useAuth } from '../auth/AuthContext'
+import { useAuth } from '../auth/useAuth'
 import AccountMenu from '../components/common/AccountMenu'
 import TenantAdminSidebar from '../components/tenant-admin/TenantAdminSidebar'
 
@@ -22,9 +22,14 @@ export default function TenantAdminLayout() {
     user?.tenantCode ||
     'Thương hiệu'
 
-  useEffect(() => {
+  const [previousPathname, setPreviousPathname] = useState(
+    location.pathname
+  )
+
+  if (previousPathname !== location.pathname) {
+    setPreviousPathname(location.pathname)
     setSidebarOpen(false)
-  }, [location.pathname])
+  }
 
   useEffect(() => {
     if (!sidebarOpen) return

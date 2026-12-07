@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import { machineService } from '../../../services/machineService'
 import { tenantService } from '../../../services/tenantService'
 import { locationService } from '../../../services/locationService'
@@ -15,7 +15,14 @@ export default function MachinesPage(){
  const [search,setSearch]=useState(''); const [filter,setFilter]=useState(''); const [tenantFilter,setTenantFilter]=useState(''); const [connection,setConnection]=useState('')
  const [mode,setMode]=useState<'create'|'edit'|'detail'|null>(null); const [selected,setSelected]=useState<Machine|null>(null)
  const [tenant,setTenant]=useState(''); const [location,setLocation]=useState(''); const [code,setCode]=useState(''); const [serial,setSerial]=useState(''); const [identity,setIdentity]=useState(''); const [firmware,setFirmware]=useState('')
- useEffect(()=>{let live=true;setLoading(true);setError('');Promise.all([machineService.getAll(),locationService.getAll(),global?tenantService.getAll():Promise.resolve([])]).then(([m,l,t])=>{if(live){setRows(m);setLocations(l);setTenants(t)}}).catch(e=>{if(live)setError(getApiErrorMessage(e))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[global,reload,user?.id])
+ const requestKey = JSON.stringify([global, user?.id, user?.tenantId, reload])
+ const [previousRequestKey, setPreviousRequestKey] = useState(requestKey)
+ if (previousRequestKey !== requestKey) {
+   setPreviousRequestKey(requestKey)
+   setLoading(true);setError('');setRows([]);setLocations([]);setTenants([])
+   setSelected(null);setMode(null)
+ }
+ useEffect(()=>{let live=true;Promise.all([machineService.getAll(),locationService.getAll(),global?tenantService.getAll():Promise.resolve([])]).then(([m,l,t])=>{if(live){setRows(m);setLocations(l);setTenants(t)}}).catch(e=>{if(live)setError(getApiErrorMessage(e))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[global,reload,user?.id,user?.tenantId])
  const tenantName=(id:number)=>tenants.find(t=>t.id===id)?.name??(user?.tenantId===id?user.tenantName:null)??String(id)
  function open(m:Machine|null){setSelected(m);setTenant(String(m?.tenantId??user?.tenantId??''));setLocation(String(m?.locationId??''));setCode(m?.machineCode??'');setSerial(m?.serialNumber??'');setIdentity(m?.deviceIdentity??'');setFirmware(m?.firmwareVersion??'');setError('');setMode(m?'edit':'create')}
  async function run(fn:()=>Promise<unknown>,message:string){setBusy(true);setError('');setNotice('');try{await fn();setNotice(message);setMode(null);setReload(n=>n+1)}catch(e){const msg=getApiErrorMessage(e);setError(msg);window.alert(msg)}finally{setBusy(false)}}

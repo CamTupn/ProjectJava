@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import {useState } from 'react'
 import type { Slot } from './SlotDetail'
 
 interface MachineOption {
@@ -26,16 +26,48 @@ export default function SlotForm({
   onClose,
   onSave,
 }: SlotFormProps) {
-  const [machineId, setMachineId] = useState('')
-  const [slotNumber, setSlotNumber] = useState('1')
-  const [productId, setProductId] = useState('')
-  const [capacityMl, setCapacityMl] = useState('100')
-  const [currentVolumeMl, setCurrentVolumeMl] = useState('100')
-  const [lowStockThresholdMl, setLowStockThresholdMl] = useState('20')
-  const [status, setStatus] = useState<Slot['status']>('AVAILABLE')
+  const [machineId, setMachineId] = useState(
+    slot ? String(slot.machineId) : String(machines[0]?.id ?? ''),
+  )
+
+  const [slotNumber, setSlotNumber] = useState(
+    slot ? String(slot.slotNumber) : '1',
+  )
+
+  const [productId, setProductId] = useState(
+    slot?.productId ? String(slot.productId) : '',
+  )
+
+  const [capacityMl, setCapacityMl] = useState(
+    slot ? String(slot.capacityMl) : '100',
+  )
+
+  const [currentVolumeMl, setCurrentVolumeMl] = useState(
+    slot ? String(slot.currentVolumeMl) : '100',
+  )
+
+  const [lowStockThresholdMl, setLowStockThresholdMl] = useState(
+    slot ? String(slot.lowStockThresholdMl) : '20',
+  )
+
+  const [status, setStatus] = useState<Slot['status']>(
+    slot?.status ?? 'AVAILABLE',
+  )
+
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  const [previousSlot, setPreviousSlot] = useState(slot)
+
+  const [previousDefaultMachineId, setPreviousDefaultMachineId] =
+    useState(machines[0]?.id)
+
+  if (
+    previousSlot !== slot ||
+    (!slot && previousDefaultMachineId !== machines[0]?.id)
+  ) {
+    setPreviousSlot(slot)
+    setPreviousDefaultMachineId(machines[0]?.id)
+
     if (slot) {
       setMachineId(String(slot.machineId))
       setSlotNumber(String(slot.slotNumber))
@@ -45,7 +77,7 @@ export default function SlotForm({
       setLowStockThresholdMl(String(slot.lowStockThresholdMl))
       setStatus(slot.status)
     } else {
-      setMachineId(machines[0] ? String(machines[0].id) : '')
+      setMachineId(String(machines[0]?.id ?? ''))
       setSlotNumber('1')
       setProductId('')
       setCapacityMl('100')
@@ -53,7 +85,9 @@ export default function SlotForm({
       setLowStockThresholdMl('20')
       setStatus('AVAILABLE')
     }
-  }, [slot, machines])
+
+    setError('')
+  }
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()

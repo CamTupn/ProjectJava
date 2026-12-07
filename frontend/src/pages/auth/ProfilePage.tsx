@@ -15,10 +15,8 @@ import {
   Wind,
 } from 'lucide-react'
 
-import {
-  getRoleHome,
-  useAuth,
-} from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
+import { getRoleHome } from '../../auth/authNavigation'
 
 import apiClient, {
   getApiErrorMessage,

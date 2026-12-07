@@ -8,7 +8,8 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useAuth, type UserRole } from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
+import { type UserRole } from '../../auth/authTypes'
 
 type StaffRole = Extract<
   UserRole,

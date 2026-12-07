@@ -4,10 +4,8 @@ import {
   Routes,
 } from 'react-router-dom'
 
-import {
-  getAuthHome,
-  useAuth,
-} from './auth/AuthContext'
+import { useAuth } from './auth/useAuth'
+import { getAuthHome } from './auth/authNavigation'
 
 import ProtectedRoute from './auth/ProtectedRoute'
 

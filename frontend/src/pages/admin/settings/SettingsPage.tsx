@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 interface SystemSettings {
   platformName: string
@@ -153,20 +153,12 @@ function Toggle({
 }
 
 export default function SettingsPage() {
-  const [settings, setSettings] =
-    useState<SystemSettings>(defaultSettings)
-
-  const [saved, setSaved] = useState(false)
-
-  // Load settings from localStorage
-  useEffect(() => {
+  const [settings, setSettings] = useState<SystemSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
-
       if (stored) {
         const parsed = JSON.parse(stored)
-
-        setSettings({
+        return {
           ...defaultSettings,
           ...parsed,
           notifications: {
@@ -181,12 +173,14 @@ export default function SettingsPage() {
             ...defaultSettings.inventory,
             ...parsed.inventory,
           },
-        })
+        }
       }
     } catch {
       console.error('Không thể đọc cấu hình hệ thống.')
     }
-  }, [])
+    return defaultSettings
+  })
+  const [saved, setSaved] = useState(false)
 
   const updateGeneral = (
     field: keyof Pick<

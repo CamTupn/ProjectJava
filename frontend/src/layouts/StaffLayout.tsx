@@ -6,7 +6,6 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import {
-  Activity,
   Boxes,
   ClipboardList,
   Cpu,
@@ -14,17 +13,13 @@ import {
   LogOut,
   Menu,
   Package,
-  Settings2,
   Wrench,
   X,
   Wind,
 } from 'lucide-react'
 
-import {
-  getRoleHome,
-  useAuth,
-  type UserRole,
-} from '../auth/AuthContext'
+import { useAuth } from '../auth/useAuth'
+import { type UserRole } from '../auth/authTypes'
 
 const staffConfigs = {
   OPERATIONS_MANAGER: {
@@ -256,14 +251,4 @@ export default function StaffLayout({
       </div>
     </div>
   )
-}
-
-export {
-  Activity,
-  Cpu,
-  Wrench,
-  Boxes,
-  Package,
-  Settings2,
-  getRoleHome,
 }

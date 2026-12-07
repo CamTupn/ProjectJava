@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Package, Plus, Search, Eye, Pencil, Ban, RefreshCw } from 'lucide-react'
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import { productService } from '../../../services/productService'
 import { tenantService } from '../../../services/tenantService'
 import { getApiErrorMessage } from '../../../services/apiClient'

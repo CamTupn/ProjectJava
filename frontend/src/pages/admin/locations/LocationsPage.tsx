@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Search, Eye, Pencil, Ban, MapPin, RefreshCw, CheckCircle2 } from 'lucide-react'
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import { locationService } from '../../../services/locationService'
 import { tenantService } from '../../../services/tenantService'
 import { getApiErrorMessage } from '../../../services/apiClient'
@@ -25,15 +25,21 @@ export default function LocationsPage() {
   const [showForm,setShowForm] = useState(false)
   const [editing,setEditing] = useState<Location|null>(null)
   const [detail,setDetail] = useState<Location|null>(null)
+  const requestKey = JSON.stringify([isSuperAdmin, user?.id, user?.tenantId, reload])
+  const [previousRequestKey, setPreviousRequestKey] = useState(requestKey)
+  if (previousRequestKey !== requestKey) {
+    setPreviousRequestKey(requestKey)
+    setLoading(true); setError(''); setLocations([]); setTenants([])
+    setDetail(null); setEditing(null); setShowForm(false)
+  }
   useEffect(()=>{
     let cancelled=false
-    setLoading(true); setError(''); setLocations([]); setTenants([])
     Promise.all([locationService.getAll(), isSuperAdmin ? tenantService.getAll() : Promise.resolve([] as Tenant[])])
       .then(([items,brands])=>{if(!cancelled){setLocations(items);setTenants(brands)}})
       .catch(err=>{if(!cancelled)setError(getApiErrorMessage(err))})
       .finally(()=>{if(!cancelled)setLoading(false)})
     return ()=>{cancelled=true}
-  },[isSuperAdmin,user?.id,reload])
+  },[isSuperAdmin,user?.id,user?.tenantId,reload])
   const tenantName=(id:number)=>tenants.find(t=>t.id===id)?.name || (user?.tenantId===id ? user.tenantName || user.tenantCode : null) || `Tenant #${id}`
   const filtered=locations.filter(l=>(status==='ALL'||l.status===status)&&(tenantFilter==='ALL'||String(l.tenantId)===tenantFilter)&&[l.name,l.address,l.description||'',tenantName(l.tenantId)].some(v=>v.toLowerCase().includes(keyword.trim().toLowerCase())))
   async function open(item:Location, edit:boolean){

@@ -3,15 +3,28 @@ import { machineService } from '../../../services/machineService'
 import { machineSlotService } from '../../../services/machineSlotService'
 import { productService } from '../../../services/productService'
 import { getApiErrorMessage } from '../../../services/apiClient'
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import type { Machine } from '../../../types/machineApi'
 import type { MachineSlot } from '../../../types/machineSlot'
 import type { Product } from '../../../types/product'
 import { Panel, Field, Detail, ErrorNotice, field, action, secondary } from '../../../components/common/DevicePanel'
 export default function SlotsPage(){
  const {user}=useAuth();const [machines,setMachines]=useState<Machine[]>([]);const [products,setProducts]=useState<Product[]>([]);const [machineId,setMachineId]=useState('');const [slots,setSlots]=useState<MachineSlot[]>([]);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(false);const [reload,setReload]=useState(0);const [mode,setMode]=useState<'create'|'edit'|'detail'|null>(null);const [selected,setSelected]=useState<MachineSlot|null>(null);const [number,setNumber]=useState('1');const [product,setProduct]=useState('');const [capacity,setCapacity]=useState('100');const [volume,setVolume]=useState('0');const [threshold,setThreshold]=useState('20');const machine=machines.find(m=>String(m.id)===machineId);const writable=!!machine&&machine.operationalStatus!=='DISABLED';
- useEffect(()=>{let live=true;setMachines([]);setProducts([]);setMachineId('');Promise.all([machineService.getAll(),productService.getAll()]).then(([m,p])=>{if(live){setMachines(m);setProducts(p);setMachineId(String(m[0]?.id??''))}}).catch(e=>{if(live)setError(getApiErrorMessage(e))});return()=>{live=false}},[user?.id]);
- useEffect(()=>{let live=true;setSlots([]);if(!machineId){setLoading(false);return}setLoading(true);machineSlotService.getAll(Number(machineId)).then(s=>{if(live)setSlots(s)}).catch(e=>{if(live)setError(getApiErrorMessage(e))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[machineId,reload]);
+ const accountKey = JSON.stringify([user?.id, user?.tenantId, user?.role])
+ const [previousAccountKey, setPreviousAccountKey] = useState(accountKey)
+ if (previousAccountKey !== accountKey) {
+   setPreviousAccountKey(accountKey)
+   setMachines([]);setProducts([]);setMachineId('');setSlots([])
+   setError('');setNotice('');setSelected(null);setMode(null)
+ }
+ const requestKey = JSON.stringify([accountKey, machineId, reload])
+ const [previousRequestKey, setPreviousRequestKey] = useState(requestKey)
+ if (previousRequestKey !== requestKey) {
+   setPreviousRequestKey(requestKey)
+   setSlots([]);setLoading(Boolean(machineId))
+ }
+ useEffect(()=>{let live=true;Promise.all([machineService.getAll(),productService.getAll()]).then(([m,p])=>{if(live){setMachines(m);setProducts(p);setMachineId(String(m[0]?.id??''))}}).catch(e=>{if(live)setError(getApiErrorMessage(e))});return()=>{live=false}},[user?.id,user?.tenantId,user?.role]);
+ useEffect(()=>{let live=true;if(!machineId)return;machineSlotService.getAll(Number(machineId)).then(s=>{if(live)setSlots(s)}).catch(e=>{if(live)setError(getApiErrorMessage(e))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[machineId,reload,accountKey]);
  function open(s:MachineSlot|null){setSelected(s);setNumber(String(s?.slotNumber??1));setProduct(String(s?.productId??''));setCapacity(String(s?.capacityMl??100));setVolume(String(s?.currentVolumeMl??0));setThreshold(String(s?.lowStockThresholdMl??20));setError('');setMode(s?'edit':'create')}
  async function run(fn:()=>Promise<unknown>,message:string){setBusy(true);setError('');setNotice('');try{await fn();setNotice(message);setMode(null);setReload(n=>n+1)}catch(e){const raw=getApiErrorMessage(e);const msg=raw.includes('remaining inventory')||raw.includes('contains inventory')?'Không thể thay đổi sản phẩm hoặc vô hiệu hóa khe khi vẫn còn nước hoa. Cần xử lý tồn kho trước.':raw;setError(msg);window.alert(msg)}finally{setBusy(false)}}
  async function detail(s:MachineSlot){setBusy(true);try{setSelected(await machineSlotService.getById(s.id));setMode('detail')}catch(e){setError(getApiErrorMessage(e))}finally{setBusy(false)}}

@@ -14,7 +14,7 @@ import {
   KeyRound,
 } from 'lucide-react'
 
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import { userService } from '../../../services/userService'
 import { tenantService } from '../../../services/tenantService'
 import { getApiErrorMessage } from '../../../services/apiClient'
