@@ -1,0 +1,125 @@
+{
+  "info": {
+    "name": "ScentStation - TASK-039A Dashboard & Reporting",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "jwt_token", "value": "" },
+    { "key": "from", "value": "2026-12-01" },
+    { "key": "to", "value": "2026-12-08" }
+  ],
+  "item": [
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "GET Dashboard Overview",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/overview?from={{from}}&to={{to}}"
+          }
+        },
+        {
+          "name": "GET Dashboard Machines",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/machines"
+          }
+        },
+        {
+          "name": "GET Dashboard Orders",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/orders?from={{from}}&to={{to}}"
+          }
+        },
+        {
+          "name": "GET Dashboard Revenue",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/revenue?from={{from}}&to={{to}}"
+          }
+        },
+        {
+          "name": "GET Dashboard Dispense",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/dispense?from={{from}}&to={{to}}"
+          }
+        },
+        {
+          "name": "GET Dashboard Inventory",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/inventory"
+          }
+        },
+        {
+          "name": "GET Dashboard Alerts",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/alerts"
+          }
+        },
+        {
+          "name": "GET Dashboard Maintenance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/dashboard/maintenance"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "GET Revenue Report (DAY)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/reports/revenue?from={{from}}&to={{to}}&groupBy=DAY"
+          }
+        },
+        {
+          "name": "GET Orders Report (DAY)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/reports/orders?from={{from}}&to={{to}}&groupBy=DAY"
+          }
+        },
+        {
+          "name": "GET Dispense Report (MONTH)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/reports/dispense?from={{from}}&to={{to}}&groupBy=MONTH"
+          }
+        },
+        {
+          "name": "GET Machine Performance Report",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/reports/machines?from={{from}}&to={{to}}&page=0&size=20&sortBy=id&sortDir=ASC"
+          }
+        },
+        {
+          "name": "GET Tenant Report (Super Admin Only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/reports/tenants?from={{from}}&to={{to}}&page=0&size=20"
+          }
+        }
+      ]
+    }
+  ]
+}
