@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
+import {useState } from 'react'
 import type { Slot } from './SlotDetail'
 
 interface MachineOption {
@@ -26,16 +27,51 @@ export default function SlotForm({
   onClose,
   onSave,
 }: SlotFormProps) {
-  const [machineId, setMachineId] = useState('')
-  const [slotNumber, setSlotNumber] = useState('1')
-  const [productId, setProductId] = useState('')
-  const [capacityMl, setCapacityMl] = useState('100')
-  const [currentVolumeMl, setCurrentVolumeMl] = useState('100')
-  const [lowStockThresholdMl, setLowStockThresholdMl] = useState('20')
-  const [status, setStatus] = useState<Slot['status']>('AVAILABLE')
+  const [language] = useManagementLanguage()
+  const vi = language === 'vi'
+
+  const [machineId, setMachineId] = useState(
+    slot ? String(slot.machineId) : String(machines[0]?.id ?? ''),
+  )
+
+  const [slotNumber, setSlotNumber] = useState(
+    slot ? String(slot.slotNumber) : '1',
+  )
+
+  const [productId, setProductId] = useState(
+    slot?.productId ? String(slot.productId) : '',
+  )
+
+  const [capacityMl, setCapacityMl] = useState(
+    slot ? String(slot.capacityMl) : '100',
+  )
+
+  const [currentVolumeMl, setCurrentVolumeMl] = useState(
+    slot ? String(slot.currentVolumeMl) : '100',
+  )
+
+  const [lowStockThresholdMl, setLowStockThresholdMl] = useState(
+    slot ? String(slot.lowStockThresholdMl) : '20',
+  )
+
+  const [status, setStatus] = useState<Slot['status']>(
+    slot?.status ?? 'AVAILABLE',
+  )
+
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  const [previousSlot, setPreviousSlot] = useState(slot)
+
+  const [previousDefaultMachineId, setPreviousDefaultMachineId] =
+    useState(machines[0]?.id)
+
+  if (
+    previousSlot !== slot ||
+    (!slot && previousDefaultMachineId !== machines[0]?.id)
+  ) {
+    setPreviousSlot(slot)
+    setPreviousDefaultMachineId(machines[0]?.id)
+
     if (slot) {
       setMachineId(String(slot.machineId))
       setSlotNumber(String(slot.slotNumber))
@@ -45,7 +81,7 @@ export default function SlotForm({
       setLowStockThresholdMl(String(slot.lowStockThresholdMl))
       setStatus(slot.status)
     } else {
-      setMachineId(machines[0] ? String(machines[0].id) : '')
+      setMachineId(String(machines[0]?.id ?? ''))
       setSlotNumber('1')
       setProductId('')
       setCapacityMl('100')
@@ -53,7 +89,9 @@ export default function SlotForm({
       setLowStockThresholdMl('20')
       setStatus('AVAILABLE')
     }
-  }, [slot, machines])
+
+    setError('')
+  }
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -65,22 +103,22 @@ export default function SlotForm({
     const number = Number(slotNumber)
 
     if (!machineId) {
-      setError('Vui lòng chọn máy nước hoa.')
+      setError((vi ? "Vui lòng chọn máy nước hoa." : "Please select a fragrance machine."))
       return
     }
 
     if (!Number.isInteger(number) || number < 1) {
-      setError('Số khe phải là số nguyên lớn hơn 0.')
+      setError((vi ? "Số khe phải là số nguyên lớn hơn 0." : "Slot number must be a positive integer."))
       return
     }
 
     if (capacity <= 0 || currentVolume < 0 || threshold < 0) {
-      setError('Dung tích và ngưỡng cảnh báo không hợp lệ.')
+      setError((vi ? "Dung tích và ngưỡng cảnh báo không hợp lệ." : "Invalid capacity or warning threshold."))
       return
     }
 
     if (currentVolume > capacity) {
-      setError('Lượng nước hoa hiện tại không được vượt quá dung tích tối đa.')
+      setError((vi ? "Lượng nước hoa hiện tại không được vượt quá dung tích tối đa." : "Current volume must not exceed capacity."))
       return
     }
 
@@ -93,7 +131,7 @@ export default function SlotForm({
     )
 
     if (!selectedMachine) {
-      setError('Không tìm thấy máy đã chọn.')
+      setError((vi ? "Không tìm thấy máy đã chọn." : "Selected machine not found."))
       return
     }
 
@@ -122,11 +160,9 @@ export default function SlotForm({
         <div className="sticky top-0 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-5">
           <div>
             <h2 className="text-xl font-bold text-gray-900">
-              {slot ? 'Chỉnh sửa khe máy' : 'Thêm khe máy mới'}
+              {slot ? (vi ? "Chỉnh sửa khe máy" : "Edit machine slot") : (vi ? "Thêm khe máy mới" : "Add machine slot")}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Quản lý cấu hình và lượng nước hoa trong khe
-            </p>
+            <p className="mt-1 text-sm text-gray-500">{vi ? "Quản lý cấu hình và lượng nước hoa trong khe" : "Manage slot configuration and fragrance volume"}</p>
           </div>
 
           <button
@@ -141,8 +177,7 @@ export default function SlotForm({
         <div className="space-y-5 p-6">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Máy nước hoa <span className="text-red-500">*</span>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Máy nước hoa" : "Fragrance machine"}<span className="text-red-500">*</span>
               </label>
               <select
                 value={machineId}
@@ -150,7 +185,7 @@ export default function SlotForm({
                 required
                 className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-indigo-500"
               >
-                <option value="">Chọn máy</option>
+                <option value="">{vi ? "Chọn máy" : "Select machine"}</option>
                 {machines.map((machine) => (
                   <option key={machine.id} value={machine.id}>
                     {machine.machineCode}
@@ -160,8 +195,7 @@ export default function SlotForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Số khe <span className="text-red-500">*</span>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Số khe" : "Slot number"}<span className="text-red-500">*</span>
               </label>
               <input
                 type="number"
@@ -174,15 +208,13 @@ export default function SlotForm({
             </div>
 
             <div className="md:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Sản phẩm nước hoa
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Sản phẩm nước hoa" : "Fragrance product"}</label>
               <select
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
                 className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-indigo-500"
               >
-                <option value="">Chưa gán sản phẩm</option>
+                <option value="">{vi ? "Chưa gán sản phẩm" : "No product assigned"}</option>
                 {products.map((product) => (
                   <option key={product.id} value={product.id}>
                     {product.name}
@@ -192,9 +224,7 @@ export default function SlotForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Dung tích tối đa (ml)
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Dung tích tối đa (ml)" : "Capacity (ml)"}</label>
               <input
                 type="number"
                 min="1"
@@ -206,9 +236,7 @@ export default function SlotForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Lượng nước hoa hiện tại (ml)
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Lượng nước hoa hiện tại (ml)" : "Current volume (ml)"}</label>
               <input
                 type="number"
                 min="0"
@@ -220,9 +248,7 @@ export default function SlotForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Ngưỡng cảnh báo (ml)
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Ngưỡng cảnh báo (ml)" : "Low-stock threshold (ml)"}</label>
               <input
                 type="number"
                 min="0"
@@ -234,19 +260,17 @@ export default function SlotForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Trạng thái
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Trạng thái" : "Status"}</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as Slot['status'])}
                 className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-indigo-500"
               >
-                <option value="AVAILABLE">Sẵn sàng</option>
-                <option value="LOW_STOCK">Sắp hết</option>
-                <option value="EMPTY">Đã hết</option>
-                <option value="DISABLED">Đã vô hiệu hóa</option>
-                <option value="ERROR">Đang gặp lỗi</option>
+                <option value="AVAILABLE">{vi ? "Sẵn sàng" : "Available"}</option>
+                <option value="LOW_STOCK">{vi ? "Sắp hết" : "Low stock"}</option>
+                <option value="EMPTY">{vi ? "Đã hết" : "Empty"}</option>
+                <option value="DISABLED">{vi ? "Đã vô hiệu hóa" : "Disabled"}</option>
+                <option value="ERROR">{vi ? "Đang gặp lỗi" : "Fault"}</option>
               </select>
             </div>
           </div>
@@ -263,15 +287,13 @@ export default function SlotForm({
             type="button"
             onClick={onClose}
             className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
-          >
-            Hủy
-          </button>
+          >{vi ? "Hủy" : "Cancel"}</button>
 
           <button
             type="submit"
             className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
           >
-            {slot ? 'Lưu thay đổi' : 'Thêm khe máy'}
+            {slot ? (vi ? "Lưu thay đổi" : "Save changes") : (vi ? "Thêm khe máy" : "Add slot")}
           </button>
         </div>
       </form>

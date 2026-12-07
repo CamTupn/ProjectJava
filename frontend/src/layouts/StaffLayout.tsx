@@ -1,3 +1,6 @@
+import LanguageSwitcher from '../components/common/LanguageSwitcher'
+import { useManagementLanguage } from '../i18n/useManagementLanguage'
+import { navigationText } from '../i18n/navigation'
 import { useState } from 'react'
 import AccountMenu from '../components/common/AccountMenu'
 import {
@@ -6,7 +9,6 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import {
-  Activity,
   Boxes,
   ClipboardList,
   Cpu,
@@ -14,17 +16,14 @@ import {
   LogOut,
   Menu,
   Package,
-  Settings2,
   Wrench,
   X,
   Wind,
+  Wallet,
 } from 'lucide-react'
 
-import {
-  getRoleHome,
-  useAuth,
-  type UserRole,
-} from '../auth/AuthContext'
+import { useAuth } from '../auth/useAuth'
+import { type UserRole } from '../auth/authTypes'
 
 const staffConfigs = {
   OPERATIONS_MANAGER: {
@@ -45,6 +44,11 @@ const staffConfigs = {
         label: 'Đơn hàng',
         path: '/operations/orders',
         icon: ClipboardList,
+      },
+      {
+        label: 'Thanh toán',
+        path: '/operations/payments',
+        icon: Wallet,
       },
     ],
   },
@@ -104,6 +108,7 @@ interface StaffLayoutProps {
 export default function StaffLayout({
   role,
 }: StaffLayoutProps) {
+  const [language] = useManagementLanguage()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -133,7 +138,7 @@ export default function StaffLayout({
 
       <div className="mx-4 mt-5 rounded-2xl border border-white/10 bg-white/5 p-4">
         <p className="text-xs text-violet-200/60">
-          Vai trò
+          {navigationText('Vai trò', language)}
         </p>
         <p className="mt-1 font-semibold">
           {config.title}
@@ -144,7 +149,7 @@ export default function StaffLayout({
 
         <div className="mt-3 border-t border-white/10 pt-3">
           <p className="text-xs text-violet-200/60">
-            Thương hiệu / Brand
+            {navigationText('Thương hiệu / Brand', language)}
           </p>
 
           <p className="mt-1 break-words text-sm font-semibold text-white">
@@ -159,7 +164,7 @@ export default function StaffLayout({
 
       <nav className="mt-7 flex-1 space-y-1 px-3">
         <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-widest text-violet-200/50">
-          Chức năng
+          {navigationText('Chức năng', language)}
         </p>
 
         {config.links.map((link) => {
@@ -179,7 +184,7 @@ export default function StaffLayout({
               }
             >
               <Icon size={19} />
-              {link.label}
+              {navigationText(link.label, language)}
             </NavLink>
           )
         })}
@@ -191,7 +196,7 @@ export default function StaffLayout({
           className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm text-rose-200 hover:bg-rose-500/10"
         >
           <LogOut size={19} />
-          Đăng xuất
+          {navigationText('Đăng xuất', language)}
         </button>
       </div>
     </div>
@@ -207,7 +212,7 @@ export default function StaffLayout({
         <>
           <button
             type="button"
-            aria-label="Đóng menu"
+            aria-label={navigationText('Đóng menu', language)}
             onClick={() => setMobileOpen(false)}
             className="fixed inset-0 z-40 bg-black/50 lg:hidden"
           />
@@ -215,7 +220,7 @@ export default function StaffLayout({
             {sidebar}
             <button
               type="button"
-              aria-label="Đóng menu"
+              aria-label={navigationText('Đóng menu', language)}
               onClick={() => setMobileOpen(false)}
               className="absolute right-3 top-5 rounded-lg p-2 text-white"
             >
@@ -230,7 +235,7 @@ export default function StaffLayout({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              aria-label="Mở menu"
+              aria-label={navigationText('Mở menu', language)}
               onClick={() => setMobileOpen(true)}
               className="rounded-xl border border-slate-200 p-2 lg:hidden"
             >
@@ -239,7 +244,7 @@ export default function StaffLayout({
 
             <div>
               <h2 className="font-bold text-slate-900">
-                {config.subtitle}
+                {navigationText(config.subtitle, language)}
               </h2>
               <p className="text-xs text-slate-500">
                 {tenantName} · {config.title}
@@ -247,7 +252,7 @@ export default function StaffLayout({
             </div>
           </div>
 
-          <AccountMenu />
+          <div className="flex items-center gap-2"><LanguageSwitcher /><AccountMenu /></div>
         </header>
 
         <main className="mx-auto max-w-7xl p-5 sm:p-8">
@@ -256,14 +261,4 @@ export default function StaffLayout({
       </div>
     </div>
   )
-}
-
-export {
-  Activity,
-  Cpu,
-  Wrench,
-  Boxes,
-  Package,
-  Settings2,
-  getRoleHome,
 }

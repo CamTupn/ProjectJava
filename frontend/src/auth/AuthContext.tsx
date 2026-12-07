@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useEffect,
   useState,
   type ReactNode,
@@ -18,48 +16,12 @@ import {
   AUTH_EXPIRED_EVENT,
 } from '../services/apiClient'
 
-export type UserRole =
-  | 'PLATFORM_SUPER_ADMIN'
-  | 'BRAND_ADMIN'
-  | 'OPERATIONS_MANAGER'
-  | 'TECHNICIAN'
-  | 'INVENTORY_STAFF'
-
-export interface AuthUser {
-  id: string
-  name: string
-  username: string
-  email: string
-  role: UserRole
-  roles: UserRole[]
-  tenantId: number | null
-  tenantCode: string | null
-  tenantName: string | null
-  mustChangePassword: boolean
-}
+import type { AuthUser, UserRole } from './authTypes'
+import { AuthContext } from './useAuth'
 
 interface AuthSession {
   user: AuthUser
   accessToken: string
-}
-
-interface AuthContextType {
-  user: AuthUser | null
-  isAuthenticated: boolean
-  mustChangePassword: boolean
-
-  login: (
-    usernameOrEmail: string,
-    password: string
-  ) => Promise<AuthUser>
-
-  logout: () => void
-
-  refreshProfile: () => Promise<AuthUser>
-
-  changePassword: (
-    request: ChangePasswordRequest
-  ) => Promise<void>
 }
 
 const ROLE_PRIORITY: UserRole[] = [
@@ -69,33 +31,6 @@ const ROLE_PRIORITY: UserRole[] = [
   'TECHNICIAN',
   'INVENTORY_STAFF',
 ]
-
-export function getRoleHome(role: UserRole): string {
-  switch (role) {
-    case 'PLATFORM_SUPER_ADMIN':
-      return '/admin'
-
-    case 'BRAND_ADMIN':
-      return '/tenant-admin/dashboard'
-
-    case 'OPERATIONS_MANAGER':
-      return '/operations/dashboard'
-
-    case 'TECHNICIAN':
-      return '/technician/dashboard'
-
-    case 'INVENTORY_STAFF':
-      return '/inventory/dashboard'
-  }
-}
-
-export function getAuthHome(user: AuthUser): string {
-  if (user.mustChangePassword) {
-    return '/change-password'
-  }
-
-  return getRoleHome(user.role)
-}
 
 function getTokenExpiration(
   token: string
@@ -183,10 +118,6 @@ function getStoredSession(): AuthSession | null {
     return null
   }
 }
-
-const AuthContext = createContext<
-  AuthContextType | undefined
->(undefined)
 
 export function AuthProvider({
   children,
@@ -364,16 +295,4 @@ export function AuthProvider({
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-
-  if (!context) {
-    throw new Error(
-      'useAuth must be used inside AuthProvider'
-    )
-  }
-
-  return context
 }

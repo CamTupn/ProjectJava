@@ -4,11 +4,9 @@ import {
   useLocation,
 } from 'react-router-dom'
 
-import {
-  getRoleHome,
-  useAuth,
-  type UserRole,
-} from './AuthContext'
+import { useAuth } from './useAuth'
+import { getRoleHome } from './authNavigation'
+import { type UserRole } from './authTypes'
 
 interface ProtectedRouteProps {
   allowedRoles: UserRole[]

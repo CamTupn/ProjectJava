@@ -305,33 +305,62 @@ class OrderServiceTest {
     void getOrder_enforcesTenantIsolation() {
         CurrentUserPrincipal brandAdminTenant2 = new CurrentUserPrincipal(
                 5L, "brand2", 2L, "T2", Set.of("BRAND_ADMIN"));
-        Order tenant1Order = createOrderEntity(100L, 1L, 10L, 20L, 30L, "15000.00", Order.STATUS_PAID,
-                LocalDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+                LocalDateTime.now(ZoneOffset.UTC).plusMinutes(5);
 
         when(currentUserService.getCurrentUser()).thenReturn(brandAdminTenant2);
-        when(orderRepository.findById(100L)).thenReturn(Optional.of(tenant1Order));
-
+        when(orderRepository.searchEnrichedOrders(2L, null, null, 100L)).thenReturn(List.of());
         assertThrows(ResourceNotFoundException.class, () -> orderService.getOrder(100L));
     }
 
+
     @Test
     void getOrders_scopesBrandAdminToOwnTenantAndSuperAdminGlobal() {
-        CurrentUserPrincipal brandAdminTenant2 = new CurrentUserPrincipal(
-                5L, "brand2", 2L, "T2", Set.of("BRAND_ADMIN"));
-        when(currentUserService.getCurrentUser()).thenReturn(brandAdminTenant2);
-        when(orderRepository.search(2L, 10L, "PAID")).thenReturn(List.of());
+        CurrentUserPrincipal brandAdminTenant2 =
+                new CurrentUserPrincipal(
+                        5L,
+                        "brand2",
+                        2L,
+                        "T2",
+                        Set.of("BRAND_ADMIN")
+                );
 
-        List<OrderResponse> scoped = orderService.getOrders(10L, "paid");
+        when(currentUserService.getCurrentUser())
+                .thenReturn(brandAdminTenant2);
+
+        when(orderRepository.searchEnrichedOrders(
+                2L, 10L, "PAID", null
+        )).thenReturn(List.of());
+
+        List<OrderResponse> scoped =
+                orderService.getOrders(10L, "paid");
+
         assertEquals(0, scoped.size());
-        verify(orderRepository).search(2L, 10L, "PAID");
 
-        CurrentUserPrincipal superAdmin = new CurrentUserPrincipal(
-                1L, "super", null, null, Set.of("PLATFORM_SUPER_ADMIN"));
-        when(currentUserService.getCurrentUser()).thenReturn(superAdmin);
-        when(orderRepository.search(null, null, null)).thenReturn(List.of());
+        verify(orderRepository).searchEnrichedOrders(
+                2L, 10L, "PAID", null
+        );
+
+        CurrentUserPrincipal superAdmin =
+                new CurrentUserPrincipal(
+                        1L,
+                        "super",
+                        null,
+                        null,
+                        Set.of("PLATFORM_SUPER_ADMIN")
+                );
+
+        when(currentUserService.getCurrentUser())
+                .thenReturn(superAdmin);
+
+        when(orderRepository.searchEnrichedOrders(
+                null, null, null, null
+        )).thenReturn(List.of());
 
         orderService.getOrders(null, null);
-        verify(orderRepository).search(null, null, null);
+
+        verify(orderRepository).searchEnrichedOrders(
+                null, null, null, null
+        );
     }
 
     @Test

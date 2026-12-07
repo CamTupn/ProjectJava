@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -15,10 +16,8 @@ import {
   Wind,
 } from 'lucide-react'
 
-import {
-  getRoleHome,
-  useAuth,
-} from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
+import { getRoleHome } from '../../auth/authNavigation'
 
 import apiClient, {
   getApiErrorMessage,
@@ -47,8 +46,12 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 export default function ProfilePage() {
+  const [language] = useManagementLanguage()
+  const vi = language === 'vi'
+
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const roleNames: Record<string,string> = vi ? {PLATFORM_SUPER_ADMIN:"Quản trị hệ thống",BRAND_ADMIN:"Quản trị thương hiệu",OPERATIONS_MANAGER:"Quản lý vận hành",TECHNICIAN:"Kỹ thuật viên",INVENTORY_STAFF:"Nhân viên kho"} : ROLE_LABELS
 
   const [profile, setProfile] =
     useState<ProfileData | null>(null)
@@ -77,7 +80,7 @@ export default function ProfilePage() {
         ) {
           throw new Error(
             response.data.message ||
-            'Không thể tải thông tin tài khoản.'
+            (vi ? "Không thể tải thông tin tài khoản." : "Unable to load account information.")
           )
         }
 
@@ -98,7 +101,7 @@ export default function ProfilePage() {
     void loadProfile()
 
     return () => controller.abort()
-  }, [reload])
+  }, [reload, vi])
 
   const handleBack = () => {
     navigate(
@@ -139,9 +142,7 @@ export default function ProfilePage() {
             onClick={handleBack}
             className="flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-violet-600"
           >
-            <ArrowLeft size={18} />
-            Quay lại Dashboard
-          </button>
+            <ArrowLeft size={18} />{vi ? "Quay lại Dashboard" : "Back to dashboard"}</button>
 
           <div className="flex items-center gap-2 font-bold text-slate-800">
             <Wind size={22} className="text-violet-600" />
@@ -155,13 +156,9 @@ export default function ProfilePage() {
             Account Management
           </p>
 
-          <h1 className="mt-2 text-3xl font-bold text-slate-900">
-            Thông tin cá nhân
-          </h1>
+          <h1 className="mt-2 text-3xl font-bold text-slate-900">{vi ? "Thông tin cá nhân" : "My profile"}</h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Xem thông tin tài khoản và quản lý bảo mật.
-          </p>
+          <p className="mt-2 text-sm text-slate-500">{vi ? "Xem thông tin tài khoản và quản lý bảo mật." : "View account information and manage security."}</p>
         </div>
 
         {loading ? (
@@ -169,10 +166,7 @@ export default function ProfilePage() {
             <RefreshCw
               size={22}
               className="animate-spin text-violet-600"
-            />
-
-            Đang tải thông tin...
-          </div>
+            />{vi ? "Đang tải thông tin..." : "Loading account information..."}</div>
         ) : error ? (
           <div className="rounded-2xl border border-red-100 bg-red-50 p-6">
 
@@ -185,9 +179,7 @@ export default function ProfilePage() {
               type="button"
               onClick={() => setReload((value) => value + 1)}
               className="mt-4 rounded-xl bg-white px-4 py-2 text-sm font-medium text-red-600"
-            >
-              Thử lại
-            </button>
+            >{vi ? "Thử lại" : "Retry"}</button>
           </div>
         ) : profile && (
           <>
@@ -219,7 +211,7 @@ export default function ProfilePage() {
                           key={role}
                           className="rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700"
                         >
-                          {ROLE_LABELS[role] || role}
+                          {roleNames[role] || role}
                         </span>
                       ))}
                     </div>
@@ -233,7 +225,7 @@ export default function ProfilePage() {
                     }`}
                   >
                     {profile.status === 'ACTIVE'
-                      ? 'Đang hoạt động / Active'
+                      ? (vi ? "Đang hoạt động" : "Active")
                       : profile.status}
                   </span>
                 </div>
@@ -243,9 +235,7 @@ export default function ProfilePage() {
             {/* Account details */}
             <section className="mt-6 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm sm:p-8">
 
-              <h2 className="text-lg font-bold text-slate-900">
-                Thông tin tài khoản
-              </h2>
+              <h2 className="text-lg font-bold text-slate-900">{vi ? "Thông tin tài khoản" : "Account information"}</h2>
 
               <p className="mt-1 text-sm text-slate-400">
                 Account Information
@@ -255,13 +245,13 @@ export default function ProfilePage() {
 
                 <InfoItem
                   icon={<UserRound size={20} />}
-                  label="Họ và tên / Full name"
+                  label={(vi ? "Họ và tên" : "Full name")}
                   value={profile.fullName}
                 />
 
                 <InfoItem
                   icon={<AtSign size={20} />}
-                  label="Tên đăng nhập / Username"
+                  label={(vi ? "Tên đăng nhập" : "Username")}
                   value={profile.username}
                 />
 
@@ -273,7 +263,7 @@ export default function ProfilePage() {
 
                 <InfoItem
                   icon={<Building2 size={20} />}
-                  label="Thương hiệu / Brand"
+                  label={(vi ? "Thương hiệu" : "Brand")}
                   value={
                     profile.tenantName ||
                     profile.tenantCode ||
@@ -283,31 +273,26 @@ export default function ProfilePage() {
 
                 <InfoItem
                   icon={<Building2 size={20} />}
-                  label="Mã thương hiệu / Tenant code"
-                  value={profile.tenantCode || 'Không áp dụng'}
+                  label={(vi ? "Mã thương hiệu" : "Brand code")}
+                  value={profile.tenantCode || (vi ? "Không áp dụng" : "Not applicable")}
                 />
 
                 <InfoItem
                   icon={<ShieldCheck size={20} />}
-                  label="Vai trò / Roles"
+                  label={(vi ? "Vai trò" : "Roles")}
                   value={profile.roles
-                    .map((role) => ROLE_LABELS[role] || role)
+                    .map((role) => roleNames[role] || role)
                     .join(', ')}
                 />
               </div>
 
-              <p className="mt-6 text-xs leading-relaxed text-slate-400">
-                Thông tin tài khoản được quản lý bởi quản trị viên.
-                Vui lòng liên hệ quản trị viên nếu cần cập nhật.
-              </p>
+              <p className="mt-6 text-xs leading-relaxed text-slate-400">{vi ? "Thông tin tài khoản được quản lý bởi quản trị viên. Vui lòng liên hệ quản trị viên nếu cần cập nhật." : "Your account is managed by an administrator. Contact your administrator to update it."}</p>
             </section>
 
             {/* Account security */}
             <section className="mt-6 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm sm:p-8">
 
-              <h2 className="text-lg font-bold text-slate-900">
-                Bảo mật tài khoản
-              </h2>
+              <h2 className="text-lg font-bold text-slate-900">{vi ? "Bảo mật tài khoản" : "Account security"}</h2>
 
               <p className="mt-1 text-sm text-slate-400">
                 Account Security
@@ -322,13 +307,9 @@ export default function ProfilePage() {
                   </div>
 
                   <div>
-                    <p className="font-semibold text-slate-800">
-                      Mật khẩu
-                    </p>
+                    <p className="font-semibold text-slate-800">{vi ? "Mật khẩu" : "Password"}</p>
 
-                    <p className="mt-1 text-xs text-slate-500">
-                      Thay đổi mật khẩu để bảo vệ tài khoản.
-                    </p>
+                    <p className="mt-1 text-xs text-slate-500">{vi ? "Thay đổi mật khẩu để bảo vệ tài khoản." : "Change your password to protect your account."}</p>
                   </div>
                 </div>
 
@@ -336,9 +317,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => navigate('/change-password')}
                   className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700"
-                >
-                  Đổi mật khẩu
-                </button>
+                >{vi ? "Đổi mật khẩu" : "Change password"}</button>
               </div>
 
               <button
@@ -346,9 +325,7 @@ export default function ProfilePage() {
                 onClick={handleLogout}
                 className="mt-5 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-red-600 hover:bg-red-50"
               >
-                <LogOut size={18} />
-                Đăng xuất khỏi tài khoản
-              </button>
+                <LogOut size={18} />{vi ? "Đăng xuất khỏi tài khoản" : "Sign out"}</button>
             </section>
           </>
         )}

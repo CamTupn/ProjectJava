@@ -1,4 +1,5 @@
-import { LanguageSwitcher, useKioskLanguage } from '../../kiosk/language'
+import { LanguageSwitcher } from '../../kiosk/language'
+import { useKioskLanguage } from '../../kiosk/useKioskLanguage'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Sparkles } from 'lucide-react'
 

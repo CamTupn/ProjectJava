@@ -1,4 +1,4 @@
-import type { UserRole } from '../auth/AuthContext'
+import type { UserRole } from '../auth/authTypes'
 
 export type UserStatus =
   | 'ACTIVE'

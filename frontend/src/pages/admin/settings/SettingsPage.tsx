@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
+import { useState } from 'react'
 
 interface SystemSettings {
   platformName: string
@@ -153,20 +154,15 @@ function Toggle({
 }
 
 export default function SettingsPage() {
-  const [settings, setSettings] =
-    useState<SystemSettings>(defaultSettings)
+  const [language, setLanguage] = useManagementLanguage()
+  const vi = language === 'vi'
 
-  const [saved, setSaved] = useState(false)
-
-  // Load settings from localStorage
-  useEffect(() => {
+  const [settings, setSettings] = useState<SystemSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
-
       if (stored) {
         const parsed = JSON.parse(stored)
-
-        setSettings({
+        return {
           ...defaultSettings,
           ...parsed,
           notifications: {
@@ -181,12 +177,14 @@ export default function SettingsPage() {
             ...defaultSettings.inventory,
             ...parsed.inventory,
           },
-        })
+        }
       }
     } catch {
       console.error('Không thể đọc cấu hình hệ thống.')
     }
-  }, [])
+    return defaultSettings
+  })
+  const [saved, setSaved] = useState(false)
 
   const updateGeneral = (
     field: keyof Pick<
@@ -246,7 +244,7 @@ export default function SettingsPage() {
 
   const handleSave = () => {
     if (!settings.platformName.trim()) {
-      alert('Tên nền tảng không được để trống.')
+      alert((vi ? "Tên nền tảng không được để trống." : "Platform name is required."))
       return
     }
 
@@ -254,7 +252,7 @@ export default function SettingsPage() {
       settings.inventory.lowStockThresholdMl < 0 ||
       settings.inventory.criticalStockThresholdMl < 0
     ) {
-      alert('Ngưỡng cảnh báo không được nhỏ hơn 0.')
+      alert((vi ? "Ngưỡng cảnh báo không được nhỏ hơn 0." : "Warning thresholds cannot be negative."))
       return
     }
 
@@ -262,92 +260,84 @@ export default function SettingsPage() {
       settings.inventory.criticalStockThresholdMl >=
       settings.inventory.lowStockThresholdMl
     ) {
-      alert('Ngưỡng cảnh báo nghiêm trọng phải nhỏ hơn ngưỡng sắp hết.')
+      alert((vi ? "Ngưỡng cảnh báo nghiêm trọng phải nhỏ hơn ngưỡng sắp hết." : "The critical threshold must be lower than the low-stock threshold."))
       return
     }
 
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify(settings),
+        JSON.stringify({...settings, language}),
       )
 
       setSaved(true)
-      alert('Đã lưu cấu hình hệ thống thành công!')
+      alert((vi ? "Đã lưu cấu hình hệ thống thành công!" : "System settings saved successfully!"))
     } catch {
-      alert('Không thể lưu cấu hình. Vui lòng thử lại.')
+      alert((vi ? "Không thể lưu cấu hình. Vui lòng thử lại." : "Unable to save settings. Please try again."))
     }
   }
 
   const handleReset = () => {
     const confirmed = window.confirm(
-      'Bạn có chắc muốn khôi phục toàn bộ cấu hình mặc định?',
+      (vi ? "Bạn có chắc muốn khôi phục toàn bộ cấu hình mặc định?" : "Restore all default settings?"),
     )
 
     if (!confirmed) return
 
     setSettings(defaultSettings)
+    setLanguage('vi')
     localStorage.removeItem(STORAGE_KEY)
     setSaved(false)
   }
 
   return (
     <div className="min-h-screen bg-[#f0efff] p-6">
+      <p role="note" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{vi ? "Các cài đặt này chỉ lưu trên trình duyệt; chưa áp dụng vào Backend, thanh toán hoặc thiết bị." : "These settings are saved in this browser only and do not configure the backend, payments or devices."}</p>
       {/* Page header */}
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#302720]">
-            Cài đặt hệ thống
-          </h1>
+          <h1 className="text-2xl font-bold text-[#302720]">{vi ? "Cài đặt hệ thống" : "System settings"}</h1>
 
-          <p className="mt-1 text-sm text-[#95877c]">
-            Quản lý cấu hình chung của nền tảng ScentStation
-          </p>
+          <p className="mt-1 text-sm text-[#95877c]">{vi ? "Quản lý cấu hình chung của nền tảng ScentStation" : "Manage ScentStation platform preferences"}</p>
         </div>
 
         <div className="flex gap-3">
           <button
             onClick={handleReset}
             className="rounded-xl border border-[#e1def3] bg-white px-5 py-3 text-sm font-semibold text-gray-600 transition hover:bg-gray-50"
-          >
-            Khôi phục mặc định
-          </button>
+          >{vi ? "Khôi phục mặc định" : "Restore defaults"}</button>
 
           <button
             onClick={handleSave}
             className="rounded-xl bg-[#4935df] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#3f2bc7]"
-          >
-            Lưu cấu hình
-          </button>
+          >{vi ? "Lưu cấu hình" : "Save settings"}</button>
         </div>
       </div>
 
       {saved && (
-        <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-          Cấu hình đã được lưu trên trình duyệt này.
-        </div>
+        <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{vi ? "Cấu hình đã được lưu trên trình duyệt này." : "Settings have been saved in this browser."}</div>
       )}
 
       <div className="space-y-6">
         {/* Platform information */}
         <SettingCard>
           <SectionTitle
-            title="Thông tin nền tảng"
-            description="Thông tin nhận diện và liên hệ hỗ trợ của ScentStation."
+            title={(vi ? "Thông tin nền tảng" : "Platform information")}
+            description={(vi ? "Thông tin nhận diện và liên hệ hỗ trợ của ScentStation." : "ScentStation identity and support contacts.")}
           />
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <Field
-              label="Tên nền tảng"
+              label={(vi ? "Tên nền tảng" : "Platform name")}
               value={settings.platformName}
               onChange={(value) =>
                 updateGeneral('platformName', value)
               }
-              placeholder="Nhập tên nền tảng"
+              placeholder={(vi ? "Nhập tên nền tảng" : "Enter platform name")}
             />
 
             <Field
-              label="Email hỗ trợ"
+              label={(vi ? "Email hỗ trợ" : "Support email")}
               value={settings.supportEmail}
               onChange={(value) =>
                 updateGeneral('supportEmail', value)
@@ -357,12 +347,12 @@ export default function SettingsPage() {
             />
 
             <Field
-              label="Số điện thoại hỗ trợ"
+              label={(vi ? "Số điện thoại hỗ trợ" : "Support phone")}
               value={settings.supportPhone}
               onChange={(value) =>
                 updateGeneral('supportPhone', value)
               }
-              placeholder="Nhập số điện thoại"
+              placeholder={(vi ? "Nhập số điện thoại" : "Enter phone number")}
             />
           </div>
         </SettingCard>
@@ -370,15 +360,13 @@ export default function SettingsPage() {
         {/* General configuration */}
         <SettingCard>
           <SectionTitle
-            title="Cấu hình chung"
-            description="Thiết lập ngôn ngữ, múi giờ và đơn vị tiền tệ của nền tảng."
+            title={(vi ? "Cấu hình chung" : "General settings")}
+            description={(vi ? "Thiết lập ngôn ngữ, múi giờ và đơn vị tiền tệ của nền tảng." : "Configure language, time zone and currency preferences.")}
           />
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Múi giờ
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Múi giờ" : "Time zone"}</label>
 
               <select
                 value={settings.timezone}
@@ -387,9 +375,7 @@ export default function SettingsPage() {
                 }
                 className="w-full rounded-xl border border-[#e8e6f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="Asia/Ho_Chi_Minh">
-                  Việt Nam (GMT+7)
-                </option>
+                <option value="Asia/Ho_Chi_Minh">{vi ? "Việt Nam (GMT+7)" : "Vietnam (GMT+7)"}</option>
                 <option value="Asia/Singapore">
                   Singapore (GMT+8)
                 </option>
@@ -403,9 +389,7 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Đơn vị tiền tệ
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Đơn vị tiền tệ" : "Currency"}</label>
 
               <select
                 value={settings.currency}
@@ -414,24 +398,22 @@ export default function SettingsPage() {
                 }
                 className="w-full rounded-xl border border-[#e8e6f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="VND">VND - Việt Nam đồng</option>
+                <option value="VND">{vi ? "VND - Việt Nam đồng" : "VND - Vietnamese dong"}</option>
                 <option value="USD">USD - US Dollar</option>
               </select>
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Ngôn ngữ mặc định
-              </label>
+              <label className="mb-2 block text-sm font-medium text-gray-700">{vi ? "Ngôn ngữ mặc định" : "Interface language"}</label>
 
               <select
-                value={settings.language}
+                value={language}
                 onChange={(e) =>
-                  updateGeneral('language', e.target.value)
+                  setLanguage(e.target.value === 'en' ? 'en' : 'vi')
                 }
                 className="w-full rounded-xl border border-[#e8e6f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="vi">Tiếng Việt</option>
+                <option value="vi">{vi ? "Tiếng Việt" : "Vietnamese"}</option>
                 <option value="en">English</option>
               </select>
             </div>
@@ -441,13 +423,13 @@ export default function SettingsPage() {
         {/* Notifications */}
         <SettingCard>
           <SectionTitle
-            title="Cấu hình thông báo"
-            description="Chọn những sự kiện mà hệ thống cần gửi thông báo cho quản trị viên."
+            title={(vi ? "Cấu hình thông báo" : "Notification settings")}
+            description={(vi ? "Chọn những sự kiện mà hệ thống cần gửi thông báo cho quản trị viên." : "Choose events for administrator notifications.")}
           />
 
           <Toggle
-            label="Đơn hàng mới"
-            description="Thông báo khi có đơn hàng mới được tạo."
+            label={(vi ? "Đơn hàng mới" : "New order")}
+            description={(vi ? "Thông báo khi có đơn hàng mới được tạo." : "Notify when a new order is created.")}
             checked={settings.notifications.newOrder}
             onChange={(value) =>
               updateNotification('newOrder', value)
@@ -455,8 +437,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Máy nước hoa mất kết nối"
-            description="Thông báo khi thiết bị chuyển sang trạng thái Offline."
+            label={(vi ? "Máy nước hoa mất kết nối" : "Machine disconnected")}
+            description={(vi ? "Thông báo khi thiết bị chuyển sang trạng thái Offline." : "Notify when a device goes offline.")}
             checked={settings.notifications.machineOffline}
             onChange={(value) =>
               updateNotification('machineOffline', value)
@@ -464,8 +446,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Cảnh báo tồn kho thấp"
-            description="Thông báo khi lượng nước hoa trong khe xuống dưới ngưỡng."
+            label={(vi ? "Cảnh báo tồn kho thấp" : "Low-stock alert")}
+            description={(vi ? "Thông báo khi lượng nước hoa trong khe xuống dưới ngưỡng." : "Notify when fragrance volume falls below the threshold.")}
             checked={settings.notifications.lowStock}
             onChange={(value) =>
               updateNotification('lowStock', value)
@@ -473,8 +455,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Đơn hàng hoàn thành"
-            description="Thông báo khi đơn hàng được xử lý hoàn tất."
+            label={(vi ? "Đơn hàng hoàn thành" : "Order completed")}
+            description={(vi ? "Thông báo khi đơn hàng được xử lý hoàn tất." : "Notify when an order is completed.")}
             checked={settings.notifications.orderCompleted}
             onChange={(value) =>
               updateNotification('orderCompleted', value)
@@ -485,13 +467,13 @@ export default function SettingsPage() {
         {/* Payment methods */}
         <SettingCard>
           <SectionTitle
-            title="Phương thức thanh toán"
-            description="Thiết lập các phương thức thanh toán được nền tảng cho phép."
+            title={(vi ? "Phương thức thanh toán" : "Payment methods")}
+            description={(vi ? "Thiết lập các phương thức thanh toán được nền tảng cho phép." : "Configure preferred payment methods.")}
           />
 
           <Toggle
-            label="Tiền mặt"
-            description="Cho phép thanh toán bằng tiền mặt tại điểm phục vụ."
+            label={(vi ? "Tiền mặt" : "Cash")}
+            description={(vi ? "Cho phép thanh toán bằng tiền mặt tại điểm phục vụ." : "Cash payment at service locations.")}
             checked={settings.payments.cash}
             onChange={(value) =>
               updatePayment('cash', value)
@@ -499,8 +481,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Chuyển khoản ngân hàng"
-            description="Cho phép thanh toán qua tài khoản ngân hàng."
+            label={(vi ? "Chuyển khoản ngân hàng" : "Bank transfer")}
+            description={(vi ? "Cho phép thanh toán qua tài khoản ngân hàng." : "Payment via bank account.")}
             checked={settings.payments.bankTransfer}
             onChange={(value) =>
               updatePayment('bankTransfer', value)
@@ -508,8 +490,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Ví điện tử"
-            description="Cho phép thanh toán qua các ví điện tử được tích hợp."
+            label={(vi ? "Ví điện tử" : "E-wallet")}
+            description={(vi ? "Cho phép thanh toán qua các ví điện tử được tích hợp." : "Payment via integrated e-wallets.")}
             checked={settings.payments.eWallet}
             onChange={(value) =>
               updatePayment('eWallet', value)
@@ -517,8 +499,8 @@ export default function SettingsPage() {
           />
 
           <Toggle
-            label="Thẻ ngân hàng"
-            description="Cho phép thanh toán bằng thẻ ngân hàng."
+            label={(vi ? "Thẻ ngân hàng" : "Bank card")}
+            description={(vi ? "Cho phép thanh toán bằng thẻ ngân hàng." : "Payment by bank card.")}
             checked={settings.payments.card}
             onChange={(value) =>
               updatePayment('card', value)
@@ -529,14 +511,14 @@ export default function SettingsPage() {
         {/* Inventory configuration */}
         <SettingCard>
           <SectionTitle
-            title="Cấu hình cảnh báo tồn kho"
-            description="Thiết lập ngưỡng cảnh báo lượng nước hoa còn lại trong mỗi khe máy."
+            title={(vi ? "Cấu hình cảnh báo tồn kho" : "Inventory alert settings")}
+            description={(vi ? "Thiết lập ngưỡng cảnh báo lượng nước hoa còn lại trong mỗi khe máy." : "Configure remaining fragrance warning thresholds.")}
           />
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
               <Field
-                label="Ngưỡng sắp hết nước hoa (ml)"
+                label={(vi ? "Ngưỡng sắp hết nước hoa (ml)" : "Low-stock threshold (ml)")}
                 type="number"
                 value={settings.inventory.lowStockThresholdMl}
                 onChange={(value) =>
@@ -547,14 +529,12 @@ export default function SettingsPage() {
                 }
               />
 
-              <p className="mt-2 text-xs text-gray-500">
-                Cảnh báo khi lượng nước hoa còn lại bằng hoặc thấp hơn giá trị này.
-              </p>
+              <p className="mt-2 text-xs text-gray-500">{vi ? "Cảnh báo khi lượng nước hoa còn lại bằng hoặc thấp hơn giá trị này." : "Warn when remaining fragrance reaches or falls below this value."}</p>
             </div>
 
             <div>
               <Field
-                label="Ngưỡng tồn kho nghiêm trọng (ml)"
+                label={(vi ? "Ngưỡng tồn kho nghiêm trọng (ml)" : "Critical stock threshold (ml)")}
                 type="number"
                 value={settings.inventory.criticalStockThresholdMl}
                 onChange={(value) =>
@@ -565,24 +545,18 @@ export default function SettingsPage() {
                 }
               />
 
-              <p className="mt-2 text-xs text-gray-500">
-                Cảnh báo mức nghiêm trọng khi lượng nước hoa xuống thấp hơn ngưỡng này.
-              </p>
+              <p className="mt-2 text-xs text-gray-500">{vi ? "Cảnh báo mức nghiêm trọng khi lượng nước hoa xuống thấp hơn ngưỡng này." : "Critical warning when fragrance falls below this threshold."}</p>
             </div>
           </div>
 
           <div className="mt-5 rounded-xl bg-[#f7f6ff] p-4">
-            <p className="text-sm font-semibold text-gray-800">
-              Ví dụ cấu hình hiện tại
-            </p>
+            <p className="text-sm font-semibold text-gray-800">{vi ? "Ví dụ cấu hình hiện tại" : "Current settings example"}</p>
 
             <div className="mt-3 flex flex-wrap gap-3 text-sm">
-              <span className="rounded-lg bg-yellow-100 px-3 py-2 text-yellow-800">
-                Sắp hết: ≤ {settings.inventory.lowStockThresholdMl} ml
+              <span className="rounded-lg bg-yellow-100 px-3 py-2 text-yellow-800">{vi ? "Sắp hết: ≤" : "Low stock: ≤"}{" "}{settings.inventory.lowStockThresholdMl} ml
               </span>
 
-              <span className="rounded-lg bg-red-100 px-3 py-2 text-red-700">
-                Nghiêm trọng: dưới {settings.inventory.criticalStockThresholdMl} ml
+              <span className="rounded-lg bg-red-100 px-3 py-2 text-red-700">{vi ? "Nghiêm trọng: dưới" : "Critical: below"}{" "}{settings.inventory.criticalStockThresholdMl} ml
               </span>
             </div>
           </div>
@@ -590,24 +564,18 @@ export default function SettingsPage() {
 
         {/* Bottom actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e8e6f5] bg-white p-5 shadow-sm">
-          <p className="text-sm text-gray-500">
-            Hãy lưu thay đổi sau khi hoàn tất cấu hình.
-          </p>
+          <p className="text-sm text-gray-500">{vi ? "Hãy lưu thay đổi sau khi hoàn tất cấu hình." : "Save changes when you finish configuring settings."}</p>
 
           <div className="flex gap-3">
             <button
               onClick={handleReset}
               className="rounded-xl border border-[#e1def3] px-5 py-3 text-sm font-semibold text-gray-600 hover:bg-gray-50"
-            >
-              Khôi phục mặc định
-            </button>
+            >{vi ? "Khôi phục mặc định" : "Restore defaults"}</button>
 
             <button
               onClick={handleSave}
               className="rounded-xl bg-[#4935df] px-6 py-3 text-sm font-semibold text-white hover:bg-[#3f2bc7]"
-            >
-              Lưu cấu hình
-            </button>
+            >{vi ? "Lưu cấu hình" : "Save settings"}</button>
           </div>
         </div>
       </div>

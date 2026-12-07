@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
 import { useState, type FormEvent } from 'react'
 
 import {
@@ -15,16 +16,17 @@ import {
   LogOut,
 } from 'lucide-react'
 
-import {
-  getRoleHome,
-  useAuth,
-} from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
+import { getRoleHome } from '../../auth/authNavigation'
 
 import {
   getApiErrorMessage,
 } from '../../services/apiClient'
 
 export default function ChangePasswordPage() {
+  const [language] = useManagementLanguage()
+  const vi = language === 'vi'
+
   const {
     user,
     changePassword,
@@ -68,7 +70,7 @@ export default function ChangePasswordPage() {
       !newPassword ||
       !confirmPassword
     ) {
-      setError('Vui lòng nhập đầy đủ thông tin.')
+      setError((vi ? "Vui lòng nhập đầy đủ thông tin." : "Please complete all fields."))
       return
     }
 
@@ -77,21 +79,21 @@ export default function ChangePasswordPage() {
       new TextEncoder().encode(newPassword).length > 72
     ) {
       setError(
-        'Mật khẩu mới phải có ít nhất 8 ký tự và không vượt quá 72 byte.'
+        (vi ? "Mật khẩu mới phải có ít nhất 8 ký tự và không vượt quá 72 byte." : "The new password must be at least 8 characters and at most 72 bytes.")
       )
       return
     }
 
     if (currentPassword === newPassword) {
       setError(
-        'Mật khẩu mới phải khác mật khẩu hiện tại.'
+        (vi ? "Mật khẩu mới phải khác mật khẩu hiện tại." : "The new password must differ from the current password.")
       )
       return
     }
 
     if (newPassword !== confirmPassword) {
       setError(
-        'Mật khẩu xác nhận không khớp.'
+        (vi ? "Mật khẩu xác nhận không khớp." : "Passwords do not match.")
       )
       return
     }
@@ -147,13 +149,9 @@ export default function ChangePasswordPage() {
         </div>
 
         {/* Heading */}
-        <h2 className="text-2xl font-bold text-slate-900">
-          Đổi mật khẩu
-        </h2>
+        <h2 className="text-2xl font-bold text-slate-900">{vi ? "Đổi mật khẩu" : "Change password"}</h2>
 
-        <p className="mt-2 text-sm text-slate-500">
-          Bảo vệ tài khoản của bạn
-        </p>
+        <p className="mt-2 text-sm text-slate-500">{vi ? "Bảo vệ tài khoản của bạn" : "Protect your account"}</p>
 
         {/* Account information */}
         <div className="mt-5 rounded-xl bg-slate-50 p-4">
@@ -181,14 +179,9 @@ export default function ChangePasswordPage() {
             />
 
             <div>
-              <p className="font-semibold">
-                Yêu cầu đổi mật khẩu
-              </p>
+              <p className="font-semibold">{vi ? "Yêu cầu đổi mật khẩu" : "Password change required"}</p>
 
-              <p className="mt-1 text-xs leading-5">
-                Bạn cần đổi mật khẩu tạm thời
-                trước khi tiếp tục sử dụng hệ thống.
-              </p>
+              <p className="mt-1 text-xs leading-5">{vi ? "Bạn cần đổi mật khẩu tạm thời trước khi tiếp tục sử dụng hệ thống." : "Change your temporary password before continuing."}</p>
             </div>
           </div>
         ) : (
@@ -198,10 +191,7 @@ export default function ChangePasswordPage() {
               className="shrink-0"
             />
 
-            <p className="text-xs leading-5">
-              Sau khi đổi mật khẩu, bạn cần đăng nhập
-              lại bằng mật khẩu mới.
-            </p>
+            <p className="text-xs leading-5">{vi ? "Sau khi đổi mật khẩu, bạn cần đăng nhập lại bằng mật khẩu mới." : "After changing your password, sign in again using the new password."}</p>
           </div>
         )}
 
@@ -214,9 +204,7 @@ export default function ChangePasswordPage() {
             <label
               htmlFor="current-password"
               className="mb-2 block text-sm font-semibold text-slate-700"
-            >
-              Mật khẩu hiện tại
-            </label>
+            >{vi ? "Mật khẩu hiện tại" : "Current password"}</label>
 
             <input
               id="current-password"
@@ -229,7 +217,7 @@ export default function ChangePasswordPage() {
               }}
               required
               disabled={loading}
-              placeholder="Nhập mật khẩu hiện tại"
+              placeholder={(vi ? "Nhập mật khẩu hiện tại" : "Enter current password")}
               className={inputClass}
             />
           </div>
@@ -238,9 +226,7 @@ export default function ChangePasswordPage() {
             <label
               htmlFor="new-password"
               className="mb-2 block text-sm font-semibold text-slate-700"
-            >
-              Mật khẩu mới
-            </label>
+            >{vi ? "Mật khẩu mới" : "New password"}</label>
 
             <input
               id="new-password"
@@ -255,22 +241,18 @@ export default function ChangePasswordPage() {
               minLength={8}
               maxLength={72}
               disabled={loading}
-              placeholder="Nhập mật khẩu mới"
+              placeholder={(vi ? "Nhập mật khẩu mới" : "Enter new password")}
               className={inputClass}
             />
 
-            <p className="mt-2 text-xs text-slate-500">
-              Mật khẩu phải có ít nhất 8 ký tự.
-            </p>
+            <p className="mt-2 text-xs text-slate-500">{vi ? "Mật khẩu phải có ít nhất 8 ký tự." : "Password must contain at least 8 characters."}</p>
           </div>
 
           <div>
             <label
               htmlFor="confirm-password"
               className="mb-2 block text-sm font-semibold text-slate-700"
-            >
-              Xác nhận mật khẩu mới
-            </label>
+            >{vi ? "Xác nhận mật khẩu mới" : "Confirm new password"}</label>
 
             <input
               id="confirm-password"
@@ -283,7 +265,7 @@ export default function ChangePasswordPage() {
               }}
               required
               disabled={loading}
-              placeholder="Nhập lại mật khẩu mới"
+              placeholder={(vi ? "Nhập lại mật khẩu mới" : "Re-enter new password")}
               className={inputClass}
             />
           </div>
@@ -302,8 +284,8 @@ export default function ChangePasswordPage() {
             )}
 
             {showPasswords
-              ? 'Ẩn mật khẩu'
-              : 'Hiện mật khẩu'}
+              ? (vi ? "Ẩn mật khẩu" : "Hide password")
+              : (vi ? "Hiện mật khẩu" : "Show password")}
           </button>
 
           {error && (
@@ -323,8 +305,8 @@ export default function ChangePasswordPage() {
             <LockKeyhole size={18} />
 
             {loading
-              ? 'Đang cập nhật...'
-              : 'Đổi mật khẩu'}
+              ? (vi ? "Đang cập nhật..." : "Updating...")
+              : (vi ? "Đổi mật khẩu" : "Change password")}
           </button>
         </form>
 
@@ -339,9 +321,7 @@ export default function ChangePasswordPage() {
               }
               className="flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-violet-700"
             >
-              <ArrowLeft size={16} />
-              Quay lại
-            </button>
+              <ArrowLeft size={16} />{vi ? "Quay lại" : "Back"}</button>
           )}
 
           <button
@@ -350,9 +330,7 @@ export default function ChangePasswordPage() {
             onClick={handleLogout}
             className="flex items-center gap-2 text-sm font-medium text-violet-700"
           >
-            <LogOut size={16} />
-            Đăng xuất
-          </button>
+            <LogOut size={16} />{vi ? "Đăng xuất" : "Sign out"}</button>
         </div>
       </div>
     </div>

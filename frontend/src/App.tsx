@@ -4,10 +4,8 @@ import {
   Routes,
 } from 'react-router-dom'
 
-import {
-  getAuthHome,
-  useAuth,
-} from './auth/AuthContext'
+import { useAuth } from './auth/useAuth'
+import { getAuthHome } from './auth/authNavigation'
 
 import ProtectedRoute from './auth/ProtectedRoute'
 
@@ -48,6 +46,7 @@ import FragranceDetailPage from './pages/kiosk/FragranceDetailPage'
 import PaymentPage from './pages/kiosk/PaymentPage'
 import DispensingPage from './pages/kiosk/DispensingPage'
 import ResultPage from './pages/kiosk/ResultPage'
+import PaymentsPage from './pages/admin/payments/PaymentsPage'
 
 function HomeRedirect() {
   const { user } = useAuth()
@@ -94,6 +93,7 @@ function App() {
           <Route path="machines" element={<MachinesPage />} />
           <Route path="slots" element={<SlotsPage />} />
           <Route path="orders" element={<OrdersPage />} />
+          <Route path="payments" element={<PaymentsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
@@ -134,6 +134,7 @@ function App() {
 
           <Route path="dashboard" element={<TenantDashboardPage />} />
           <Route path="orders" element={<TenantOrdersPage />} />
+          <Route path="payments" element={<PaymentsPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<TenantSettingsPage />} />
           <Route path="users" element={<TenantUsersPage />} />
@@ -181,15 +182,8 @@ function App() {
             }
           />
 
-          <Route
-            path="orders"
-            element={
-              <StaffPage
-                role="OPERATIONS_MANAGER"
-                section="orders"
-              />
-            }
-          />
+          <Route path="orders" element={<OrdersPage />} />
+          <Route path="payments" element={<PaymentsPage />} />
         </Route>
       </Route>
 

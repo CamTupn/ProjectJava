@@ -1,6 +1,8 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
+import { navigationText } from '../../i18n/navigation'
 import { NavLink } from 'react-router-dom'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../../auth/AuthContext'
+import { useAuth } from '../../auth/useAuth'
 import {
   Wind,
   LayoutDashboard,
@@ -15,6 +17,7 @@ import {
   LogOut,
   ShieldCheck,
   Sparkles,
+  Wallet,
 } from 'lucide-react'
 
 const menuItems = [
@@ -26,6 +29,7 @@ const menuItems = [
   { label: 'Máy nước hoa', path: '/admin/machines', icon: Cpu },
   { label: 'Khe máy', path: '/admin/slots', icon: Layers },
   { label: 'Đơn hàng', path: '/admin/orders', icon: ShoppingCart },
+  { label: 'Thanh toán', path: '/admin/payments', icon: Wallet,},
 ]
 
 const navClass = (active: boolean) =>
@@ -36,6 +40,7 @@ const navClass = (active: boolean) =>
   }`
 
 export default function Sidebar() {
+  const [language] = useManagementLanguage()
   const navigate = useNavigate()
   const { logout } = useAuth()
 
@@ -72,7 +77,7 @@ export default function Sidebar() {
 
           <div className="min-w-0">
             <p className="text-xs text-slate-400">
-              Vai trò quản trị
+              {navigationText('Vai trò quản trị', language)}
             </p>
             <p className="truncate text-sm font-semibold">
               Super Admin
@@ -87,7 +92,7 @@ export default function Sidebar() {
         <div className="mb-3 flex items-center gap-2 px-3">
           <Sparkles size={13} className="text-indigo-300" />
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
-            Quản lý hệ thống
+            {navigationText('Quản lý hệ thống', language)}
           </p>
         </div>
 
@@ -117,7 +122,7 @@ export default function Sidebar() {
                       }
                     />
 
-                    <span className="flex-1">{item.label}</span>
+                    <span className="flex-1">{navigationText(item.label, language)}</span>
 
                     {isActive && (
                       <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
@@ -138,7 +143,7 @@ export default function Sidebar() {
           className={({ isActive }) => navClass(isActive)}
         >
           <Settings size={19} />
-          <span>Cài đặt</span>
+          <span>{navigationText('Cài đặt', language)}</span>
         </NavLink>
 
         <button
@@ -147,7 +152,7 @@ export default function Sidebar() {
           className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm text-slate-400 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
         >
           <LogOut size={19} />
-          <span>Đăng xuất</span>
+          <span>{navigationText('Đăng xuất', language)}</span>
         </button>
 
         <div className="mt-4 border-t border-white/10 pt-4 text-center">

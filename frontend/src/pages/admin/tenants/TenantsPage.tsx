@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Plus,
@@ -21,10 +22,10 @@ import type {
   TenantStatus,
 } from '../../../types/tenant'
 
-const statusLabels: Record<TenantStatus, string> = {
-  ACTIVE: 'Đang hoạt động / Active',
-  SUSPENDED: 'Tạm khóa / Suspended',
-  INACTIVE: 'Ngừng hoạt động / Inactive',
+const statusLabels: Record<TenantStatus, { vi: string; en: string }> = {
+  ACTIVE: { vi: 'Đang hoạt động', en: 'Active' },
+  SUSPENDED: { vi: 'Tạm khóa', en: 'Suspended' },
+  INACTIVE: { vi: 'Ngừng hoạt động', en: 'Inactive' },
 }
 
 const statusStyles: Record<TenantStatus, string> = {
@@ -33,17 +34,19 @@ const statusStyles: Record<TenantStatus, string> = {
   INACTIVE: 'bg-gray-100 text-gray-600',
 }
 
-function formatDate(value: string) {
+function formatDate(value: string, language: 'vi' | 'en') {
   if (!value) return '—'
 
   const date = new Date(value)
 
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleDateString('vi-VN')
+    : date.toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-GB')
 }
 
 export default function TenantsPage() {
+  const [language] = useManagementLanguage()
+  const isVi = language === 'vi'
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
@@ -129,13 +132,13 @@ export default function TenantsPage() {
         ),
       )
 
-      setSuccess('Cập nhật thương hiệu thành công.')
+      setSuccess('updated')
     } else {
       const created = await tenantService.create(data)
 
       setTenants((current) => [...current, created])
 
-      setSuccess('Tạo thương hiệu thành công.')
+      setSuccess('created')
     }
 
     setIsFormOpen(false)
@@ -176,10 +179,10 @@ export default function TenantsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#302720]">
-            Quản lý thương hiệu
+            {(isVi ? 'Quản lý thương hiệu' : 'Brand management')}
           </h1>
           <p className="mt-1 text-sm text-[#95877c]">
-            Tenant Management
+            {(isVi ? 'Quản lý các thương hiệu trong hệ thống' : 'Manage brands across the platform')}
           </p>
         </div>
 
@@ -189,36 +192,36 @@ export default function TenantsPage() {
           className="flex items-center gap-2 rounded-xl bg-[#5865f2] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#4854df] disabled:opacity-50"
         >
           <Plus size={18} />
-          Thêm thương hiệu
+          {(isVi ? 'Thêm thương hiệu' : 'Add brand')}
         </button>
       </div>
 
       {/* STATISTICS */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          title="Tổng thương hiệu"
-          description="Total tenants"
+          title={(isVi ? (isVi ? 'Tổng thương hiệu' : 'Total brands') : 'Total brands')}
+          description={(isVi ? 'Tất cả thương hiệu' : 'All brands')}
           value={loading || error ? '—' : tenants.length}
           icon={<Building2 size={22} />}
         />
 
         <StatCard
-          title="Đang hoạt động"
-          description="Active tenants"
+          title={(isVi ? (isVi ? 'Đang hoạt động' : 'Active') : 'Active')}
+          description={(isVi ? 'Thương hiệu đang hoạt động' : 'Active brands')}
           value={loading || error ? '—' : activeCount}
           icon={<CheckCircle2 size={22} />}
         />
 
         <StatCard
-          title="Tạm khóa"
-          description="Suspended tenants"
+          title={(isVi ? (isVi ? 'Tạm khóa' : 'Suspended') : 'Suspended')}
+          description={(isVi ? 'Thương hiệu tạm khóa' : 'Suspended brands')}
           value={loading || error ? '—' : suspendedCount}
           icon={<Ban size={22} />}
         />
 
         <StatCard
-          title="Ngừng hoạt động"
-          description="Inactive tenants"
+          title={(isVi ? (isVi ? 'Ngừng hoạt động' : 'Inactive') : 'Inactive')}
+          description={(isVi ? 'Thương hiệu ngừng hoạt động' : 'Inactive brands')}
           value={loading || error ? '—' : inactiveCount}
           icon={<Building2 size={22} />}
         />
@@ -227,9 +230,9 @@ export default function TenantsPage() {
       {/* NOTIFICATIONS */}
       {success && (
         <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          <span role="status">{success}</span>
+          <span role="status">{success === 'updated' ? (isVi ? 'Cập nhật thương hiệu thành công.' : 'Brand updated successfully.') : (isVi ? 'Tạo thương hiệu thành công.' : 'Brand created successfully.')}</span>
 
-          <button onClick={() => setSuccess('')} aria-label="Đóng thông báo">
+          <button onClick={() => setSuccess('')} aria-label={(isVi ? (isVi ? 'Đóng thông báo' : 'Dismiss notification') : 'Dismiss notification')}>
             <X size={18} />
           </button>
         </div>
@@ -243,7 +246,7 @@ export default function TenantsPage() {
             onClick={loadTenants}
             className="ml-3 font-semibold underline"
           >
-            Thử lại
+            {(isVi ? 'Thử lại' : 'Retry')}
           </button>
         </div>
       )}
@@ -253,11 +256,11 @@ export default function TenantsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#eeeefa] p-5">
           <div>
             <h2 className="font-bold text-[#302720]">
-              Danh sách thương hiệu
+              {(isVi ? 'Danh sách thương hiệu' : 'Brand list')}
             </h2>
 
             <p className="mt-1 text-xs text-[#95877c]">
-              Tenant list
+              {(isVi ? 'Danh sách dữ liệu từ hệ thống' : 'Records from the system')}
             </p>
           </div>
 
@@ -269,9 +272,10 @@ export default function TenantsPage() {
               />
 
               <input
+                aria-label={isVi ? 'Tìm thương hiệu' : 'Search brands'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm tên hoặc mã Tenant..."
+                placeholder={(isVi ? (isVi ? 'Tìm tên hoặc mã thương hiệu...' : 'Search brand name or code...') : 'Search brand name or code...')}
                 className="rounded-xl border border-[#e8e7f5] py-2.5 pl-10 pr-4 text-sm outline-none focus:border-[#5865f2]"
               />
             </div>
@@ -280,21 +284,22 @@ export default function TenantsPage() {
               <Filter size={16} className="text-[#95877c]" />
 
               <select
+                aria-label={isVi ? 'Lọc trạng thái' : 'Filter status'}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-white py-2.5 text-sm outline-none"
               >
-                <option value="ALL">Tất cả trạng thái</option>
-                <option value="ACTIVE">Đang hoạt động</option>
-                <option value="SUSPENDED">Tạm khóa</option>
-                <option value="INACTIVE">Ngừng hoạt động</option>
+                <option value="ALL">{(isVi ? 'Tất cả trạng thái' : 'All statuses')}</option>
+                <option value="ACTIVE">{(isVi ? 'Đang hoạt động' : 'Active')}</option>
+                <option value="SUSPENDED">{(isVi ? 'Tạm khóa' : 'Suspended')}</option>
+                <option value="INACTIVE">{(isVi ? 'Ngừng hoạt động' : 'Inactive')}</option>
               </select>
             </div>
 
             <button
               onClick={loadTenants}
               disabled={loading}
-              title="Làm mới dữ liệu"
+              title={(isVi ? (isVi ? 'Làm mới dữ liệu' : 'Refresh data') : 'Refresh data')}
               className="rounded-xl border border-[#e8e7f5] p-2.5 text-[#5865f2] hover:bg-[#efefff] disabled:opacity-50"
             >
               <RefreshCw
@@ -309,12 +314,12 @@ export default function TenantsPage() {
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-[#f8f7fc] text-xs text-[#77718c]">
               <tr>
-                <th className="px-6 py-4">Thương hiệu</th>
-                <th className="px-6 py-4">Mã Tenant</th>
-                <th className="px-6 py-4">Trạng thái</th>
-                <th className="px-6 py-4">Ngày tạo</th>
+                <th className="px-6 py-4">{(isVi ? 'Thương hiệu' : 'Brand')}</th>
+                <th className="px-6 py-4">{(isVi ? 'Mã thương hiệu' : 'Brand code')}</th>
+                <th className="px-6 py-4">{(isVi ? 'Trạng thái' : 'Status')}</th>
+                <th className="px-6 py-4">{(isVi ? 'Ngày tạo' : 'Created at')}</th>
                 <th className="px-6 py-4 text-center">
-                  Thao tác
+                  {(isVi ? 'Thao tác' : 'Actions')}
                 </th>
               </tr>
             </thead>
@@ -352,20 +357,20 @@ export default function TenantsPage() {
                   </td>
 
                   <td className="px-6 py-4 text-[#76675c]">
-                    {formatDate(tenant.createdAt)}
+                    {formatDate(tenant.createdAt, language)}
                   </td>
 
                   <td className="px-6 py-4">
                     <div className="flex justify-center gap-2">
                       <ActionButton
-                        title="Xem chi tiết"
+                        title={(isVi ? (isVi ? 'Xem chi tiết' : 'View details') : 'View details')}
                         onClick={() => handleView(tenant.id)}
                       >
                         <Eye size={17} />
                       </ActionButton>
 
                       <ActionButton
-                        title="Chỉnh sửa"
+                        title={(isVi ? (isVi ? 'Chỉnh sửa' : 'Edit') : 'Edit')}
                         onClick={() => handleEdit(tenant)}
                       >
                         <Pencil size={17} />
@@ -382,7 +387,7 @@ export default function TenantsPage() {
                       size={24}
                       className="mx-auto mb-3 animate-spin text-[#5865f2]"
                     />
-                    Đang tải dữ liệu...
+                    {(isVi ? 'Đang tải dữ liệu...' : 'Loading data...')}
                   </td>
                 </tr>
               )}
@@ -393,11 +398,11 @@ export default function TenantsPage() {
                     <Building2 size={32} className="mx-auto text-[#b9b4cc]" />
 
                     <p className="mt-3 font-semibold text-[#514866]">
-                      Không tìm thấy thương hiệu
+                      {(isVi ? 'Không tìm thấy thương hiệu' : 'No brands found')}
                     </p>
 
                     <p className="mt-1 text-sm text-[#95877c]">
-                      Thử thay đổi từ khóa hoặc bộ lọc.
+                      {(isVi ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Try changing the search or filter.')}
                     </p>
                   </td>
                 </tr>
@@ -408,11 +413,11 @@ export default function TenantsPage() {
 
         <div className="flex flex-wrap justify-between gap-2 border-t border-[#eeeefa] px-6 py-4 text-xs text-[#95877c]">
           <span>
-            Hiển thị {filteredTenants.length}/{tenants.length} thương hiệu
+            {isVi ? 'Hiển thị' : 'Showing'} {filteredTenants.length}/{tenants.length} {isVi ? 'thương hiệu' : 'brands'}
           </span>
 
           <span>
-            Nguồn dữ liệu: ScentStation API
+            {(isVi ? 'Nguồn dữ liệu: ScentStation API' : 'Data source: ScentStation API')}
           </span>
         </div>
       </div>
@@ -447,18 +452,18 @@ export default function TenantsPage() {
 
                 <div>
                   <h2 id="tenant-detail-title" className="text-lg font-bold text-[#302720]">
-                    Chi tiết thương hiệu
+                    {(isVi ? 'Chi tiết thương hiệu' : 'Brand details')}
                   </h2>
 
                   <p className="text-xs text-[#95877c]">
-                    Tenant details
+                    {(isVi ? 'Thông tin thương hiệu' : 'Brand information')}
                   </p>
                 </div>
               </div>
 
               <button
                 onClick={() => setViewingTenant(null)}
-                aria-label="Đóng"
+                aria-label={(isVi ? (isVi ? 'Đóng' : 'Close') : 'Close')}
                 className="rounded-lg p-2 text-[#95877c] hover:bg-[#efefff]"
               >
                 <X size={20} />
@@ -483,23 +488,23 @@ export default function TenantsPage() {
               </div>
 
               <DetailItem
-                label="Tenant ID"
+                label={(isVi ? (isVi ? 'ID thương hiệu' : 'Brand ID') : 'Brand ID')}
                 value={viewingTenant.id}
               />
 
               <DetailItem
-                label="Ngày tạo / Created at"
-                value={formatDate(viewingTenant.createdAt)}
+                label={(isVi ? (isVi ? 'Ngày tạo' : 'Created at') : 'Created at')}
+                value={formatDate(viewingTenant.createdAt, language)}
               />
 
               <DetailItem
-                label="Cập nhật lần cuối / Updated at"
-                value={formatDate(viewingTenant.updatedAt)}
+                label={(isVi ? (isVi ? 'Cập nhật lần cuối' : 'Updated at') : 'Updated at')}
+                value={formatDate(viewingTenant.updatedAt, language)}
               />
 
               <div>
                 <p className="mb-2 text-xs text-[#95877c]">
-                  Trạng thái / Status
+                  {(isVi ? 'Trạng thái' : 'Status')}
                 </p>
 
                 <StatusBadge status={viewingTenant.status} />
@@ -511,7 +516,7 @@ export default function TenantsPage() {
                 onClick={() => setViewingTenant(null)}
                 className="rounded-xl bg-[#5865f2] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#4854df]"
               >
-                Đóng / Close
+                {(isVi ? 'Đóng' : 'Close')}
               </button>
             </div>
           </div>
@@ -554,9 +559,10 @@ function StatCard({
 }
 
 function StatusBadge({ status }: { status: TenantStatus }) {
+  const [language] = useManagementLanguage()
   return (
     <span className={`inline-flex rounded-full px-3 py-1.5 text-xs font-semibold ${statusStyles[status] ?? 'bg-gray-100 text-gray-600'}`}>
-      {statusLabels[status] ?? status}
+      {statusLabels[status]?.[language] ?? status}
     </span>
   )
 }

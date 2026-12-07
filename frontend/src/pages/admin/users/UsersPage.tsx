@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import { useEffect, useMemo, useState } from 'react'
 
 import {
@@ -14,7 +15,7 @@ import {
   KeyRound,
 } from 'lucide-react'
 
-import { useAuth } from '../../../auth/AuthContext'
+import { useAuth } from '../../../auth/useAuth'
 import { userService } from '../../../services/userService'
 import { tenantService } from '../../../services/tenantService'
 import { getApiErrorMessage } from '../../../services/apiClient'
@@ -23,13 +24,13 @@ import type { Tenant } from '../../../types/tenant'
 
 import {
   USER_ROLE_LABELS,
-  USER_STATUS_LABELS,
   type User,
   type UserStatus,
   type CreateUserRequest,
   type UpdateUserRequest,
 } from '../../../types/user'
 
+import { roleLabel, statusLabel } from './userLabels'
 import UserForm from './UserForm'
 import ResetPasswordModal from '../../../components/users/ResetPasswordModal'
 
@@ -42,17 +43,18 @@ const statuses: UserStatus[] = [
 const selectClass =
   'rounded-xl border border-[#e8e5f5] bg-white px-3 py-3 text-sm outline-none'
 
-function formatDate(value: string) {
+function formatDate(value: string, language: 'vi' | 'en') {
   if (!value) return '—'
 
   const date = new Date(value)
 
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleDateString('vi-VN')
+    : date.toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-GB')
 }
 
 function StatusBadge({ status }: { status: UserStatus }) {
+  const [language] = useManagementLanguage()
   const colors: Record<UserStatus, string> = {
     ACTIVE: 'bg-green-50 text-green-700',
     LOCKED: 'bg-amber-50 text-amber-700',
@@ -63,12 +65,15 @@ function StatusBadge({ status }: { status: UserStatus }) {
     <span
       className={`inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${colors[status]}`}
     >
-      {USER_STATUS_LABELS[status]}
+      {statusLabel(status, language)}
     </span>
   )
 }
 
 export default function UsersPage() {
+  const [language] = useManagementLanguage()
+  const t = (vi: string, en: string) => language === 'vi' ? vi : en
+
   const { user: currentUser } = useAuth()
 
   const isSuperAdmin =
@@ -77,6 +82,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
   const [tenants, setTenants] = useState<Tenant[]>([])
 
+  const [page, setPage] = useState(1)
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [roleFilter, setRoleFilter] = useState('ALL')
@@ -159,6 +165,8 @@ export default function UsersPage() {
       return false
     }
 
+    if (target.tenantId === null || target.tenantId !== currentUser.tenantId) return false
+
     return !target.roles.some(
       (role) =>
         role === 'PLATFORM_SUPER_ADMIN' ||
@@ -198,6 +206,7 @@ export default function UsersPage() {
         item.username,
         item.email,
         item.tenantCode ?? '',
+        tenants.find((tenant) => tenant.id === item.tenantId)?.name ?? '',
       ].some((value) => value.toLowerCase().includes(search))
 
       const matchesStatus =
@@ -221,34 +230,41 @@ export default function UsersPage() {
         matchesTenant
       )
     })
-  }, [users, keyword, statusFilter, roleFilter, tenantFilter])
+  }, [users, keyword, statusFilter, roleFilter, tenantFilter, tenants])
 
+  const pageCount = Math.max(1, Math.ceil(filteredUsers.length / 10))
+  const currentPage = Math.min(page, pageCount)
+  const visibleUsers = filteredUsers.slice((currentPage - 1) * 10, currentPage * 10)
+  const tenantName = (item: User) => item.tenantId === null ? t('Toàn hệ thống', 'Platform') :
+    tenants.find(tenant => tenant.id === item.tenantId)?.name ??
+    (item.tenantId === currentUser?.tenantId ? currentUser?.tenantName : null) ?? item.tenantCode ?? `#${item.tenantId}`
+  const scopedUsers = users.filter(item => tenantFilter === 'ALL' || (tenantFilter === 'PLATFORM' ? item.tenantId === null : String(item.tenantId) === tenantFilter))
   const statistics = [
     {
       title: 'Tổng người dùng',
       subtitle: 'Total users',
-      value: users.length,
+      value: scopedUsers.length,
       icon: Users,
       color: 'bg-indigo-50 text-indigo-600',
     },
     {
       title: 'Đang hoạt động',
       subtitle: 'Active',
-      value: users.filter((u) => u.status === 'ACTIVE').length,
+      value: scopedUsers.filter((u) => u.status === 'ACTIVE').length,
       icon: UserCheck,
       color: 'bg-green-50 text-green-600',
     },
     {
       title: 'Đã khóa',
       subtitle: 'Locked',
-      value: users.filter((u) => u.status === 'LOCKED').length,
+      value: scopedUsers.filter((u) => u.status === 'LOCKED').length,
       icon: Lock,
       color: 'bg-amber-50 text-amber-600',
     },
     {
       title: 'Vô hiệu hóa',
       subtitle: 'Inactive',
-      value: users.filter((u) => u.status === 'INACTIVE').length,
+      value: scopedUsers.filter((u) => u.status === 'INACTIVE').length,
       icon: UserX,
       color: 'bg-red-50 text-red-600',
     },
@@ -304,7 +320,7 @@ export default function UsersPage() {
 
     setUsers((prev) => [createdUser, ...prev])
 
-    setSuccess('Tạo tài khoản thành công / User created successfully')
+    setSuccess(t("Tạo tài khoản thành công", "User created successfully"))
   }
 
   const handleUpdate = async (
@@ -319,7 +335,7 @@ export default function UsersPage() {
       ),
     )
 
-    setSuccess('Cập nhật thành công / User updated successfully')
+    setSuccess(t("Cập nhật thành công", "User updated successfully"))
   }
 
   const handleStatusChange = async (
@@ -335,7 +351,7 @@ export default function UsersPage() {
     }
 
     const confirmed = window.confirm(
-      `Thay đổi trạng thái tài khoản ${target.username} thành ${USER_STATUS_LABELS[status]}?`,
+      t(`Thay đổi trạng thái tài khoản ${target.username} thành ${statusLabel(status, language)}?`, `Change ${target.username} to ${statusLabel(status, language)}?`),
     )
 
     if (!confirmed) return
@@ -357,7 +373,7 @@ export default function UsersPage() {
       )
 
       setSuccess(
-        'Cập nhật trạng thái thành công / Status updated successfully',
+        t("Cập nhật trạng thái thành công", "Status updated successfully"),
       )
     } catch (err) {
       setError(getApiErrorMessage(err))
@@ -372,17 +388,17 @@ export default function UsersPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#302720]">
-            Quản lý người dùng
+            {t("Quản lý người dùng", "User management")}
           </h1>
 
           <p className="mt-1 text-sm text-[#95877c]">
-            User Management
+            {t("Quản trị tài khoản", "Manage accounts")}
           </p>
 
           <p className="mt-2 text-sm text-[#76675c]">
             {isSuperAdmin
-              ? 'Quản lý tài khoản trên toàn hệ thống'
-              : 'Quản lý nhân sự thuộc thương hiệu của bạn'}
+              ? t("Quản lý tài khoản trên toàn hệ thống", "Manage accounts across the platform")
+              : t("Quản lý nhân sự thuộc thương hiệu của bạn", "Manage staff in your brand")}
           </p>
         </div>
 
@@ -399,7 +415,7 @@ export default function UsersPage() {
               size={17}
               className={loading ? 'animate-spin' : ''}
             />
-            Làm mới / Refresh
+            {t("Làm mới", "Refresh")}
           </button>
 
           <button
@@ -408,7 +424,7 @@ export default function UsersPage() {
             className="flex items-center gap-2 rounded-xl bg-[#5865f2] px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#4854df] disabled:opacity-50"
           >
             <Plus size={18} />
-            Thêm người dùng / Add user
+            {t("Thêm người dùng", "Add user")}
           </button>
         </div>
       </div>
@@ -447,17 +463,17 @@ export default function UsersPage() {
 
           return (
             <div
-              key={item.title}
+              key={language === 'vi' ? item.title : item.subtitle}
               className="rounded-2xl border border-[#e8e5f5] bg-white p-6 shadow-sm"
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-medium text-[#76675c]">
-                    {item.title}
+                    {language === 'vi' ? item.title : item.subtitle}
                   </p>
 
                   <p className="mt-1 text-xs text-[#95877c]">
-                    {item.subtitle}
+  
                   </p>
                 </div>
 
@@ -479,11 +495,11 @@ export default function UsersPage() {
         <div className="space-y-4 border-b border-[#eeeaf8] p-5">
           <div>
             <h2 className="font-bold text-[#302720]">
-              Danh sách người dùng / User list
+              {t("Danh sách người dùng", "User list")}
             </h2>
 
             <p className="mt-1 text-sm text-[#95877c]">
-              Hiển thị / Showing {filteredUsers.length} / {users.length}
+              {t('Hiển thị', 'Showing')} {filteredUsers.length} / {users.length}
             </p>
           </div>
 
@@ -493,8 +509,8 @@ export default function UsersPage() {
 
               <input
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="Tìm kiếm / Search..."
+                onChange={(e) => { setKeyword(e.target.value); setPage(1) }}
+                placeholder={t("Tìm kiếm", "Search name, username, email...")}
                 className="w-48 bg-transparent py-3 text-sm outline-none"
               />
             </div>
@@ -503,14 +519,14 @@ export default function UsersPage() {
               <select
                 className={selectClass}
                 value={tenantFilter}
-                onChange={(e) => setTenantFilter(e.target.value)}
+                onChange={(e) => { setTenantFilter(e.target.value); setPage(1) }}
               >
-                <option value="ALL">Tất cả thương hiệu / All tenants</option>
-                <option value="PLATFORM">Platform</option>
+                <option value="ALL">{t("Tất cả thương hiệu", "All brands")}</option>
+                <option value="PLATFORM">{t("Toàn hệ thống", "Platform")}</option>
 
                 {tenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
-                    {tenant.name}
+                    {tenant.name} ({tenant.code})
                   </option>
                 ))}
               </select>
@@ -519,13 +535,13 @@ export default function UsersPage() {
             <select
               className={selectClass}
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }}
             >
-              <option value="ALL">Tất cả vai trò / All roles</option>
+              <option value="ALL">{t("Tất cả vai trò", "All roles")}</option>
 
-              {Object.entries(USER_ROLE_LABELS).map(([code, label]) => (
+              {(Object.keys(USER_ROLE_LABELS) as User['roles']).map((code) => (
                 <option key={code} value={code}>
-                  {label}
+                  {roleLabel(code, language)}
                 </option>
               ))}
             </select>
@@ -533,13 +549,13 @@ export default function UsersPage() {
             <select
               className={selectClass}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
             >
-              <option value="ALL">Tất cả trạng thái / All statuses</option>
+              <option value="ALL">{t("Tất cả trạng thái", "All statuses")}</option>
 
               {statuses.map((status) => (
                 <option key={status} value={status}>
-                  {USER_STATUS_LABELS[status]}
+                  {statusLabel(status, language)}
                 </option>
               ))}
             </select>
@@ -549,24 +565,24 @@ export default function UsersPage() {
         {loading ? (
           <div className="flex items-center justify-center gap-3 p-12 text-sm text-gray-500">
             <RefreshCw size={20} className="animate-spin" />
-            Đang tải dữ liệu / Loading...
+            {t("Đang tải dữ liệu", "Loading...")}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-left text-sm">
               <thead className="bg-[#f8f7ff] text-xs font-semibold text-[#76675c]">
                 <tr>
-                  <th className="px-5 py-4">Người dùng / User</th>
-                  <th className="px-5 py-4">Thương hiệu / Tenant</th>
-                  <th className="px-5 py-4">Vai trò / Role</th>
-                  <th className="px-5 py-4">Trạng thái / Status</th>
-                  <th className="px-5 py-4">Ngày tạo / Created</th>
-                  <th className="px-5 py-4">Thao tác / Actions</th>
+                  <th className="px-5 py-4">{t("Người dùng", "User")}</th>
+                  <th className="px-5 py-4">{t("Thương hiệu", "Brand")}</th>
+                  <th className="px-5 py-4">{t("Vai trò", "Role")}</th>
+                  <th className="px-5 py-4">{t("Trạng thái", "Status")}</th>
+                  <th className="px-5 py-4">{t("Ngày tạo", "Created")}</th>
+                  <th className="px-5 py-4">{t("Thao tác", "Actions")}</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-[#eeeaf8]">
-                {filteredUsers.map((item) => (
+                {visibleUsers.map((item) => (
                   <tr
                     key={item.id}
                     className="transition hover:bg-[#faf9ff]"
@@ -594,9 +610,8 @@ export default function UsersPage() {
                     </td>
 
                     <td className="px-5 py-4">
-                      {tenants.find((t) => t.id === item.tenantId)?.name
-                        ?? item.tenantCode
-                        ?? 'Platform'}
+                      {tenantName(item)}
+                      {item.tenantCode && <p className="text-xs text-gray-500">{item.tenantCode}</p>}
                     </td>
 
                     <td className="px-5 py-4">
@@ -606,7 +621,7 @@ export default function UsersPage() {
                             key={role}
                             className="rounded-lg bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700"
                           >
-                            {USER_ROLE_LABELS[role] ?? role}
+                            {roleLabel(role, language)}
                           </span>
                         ))}
                       </div>
@@ -617,13 +632,13 @@ export default function UsersPage() {
                     </td>
 
                     <td className="whitespace-nowrap px-5 py-4 text-[#76675c]">
-                      {formatDate(item.createdAt)}
+                      {formatDate(item.createdAt, language)}
                     </td>
 
                     <td className="px-5 py-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <button
-                          title="Xem chi tiết / View"
+                          title={t("Xem chi tiết", "View details")}
                           aria-label="View user"
                           disabled={busy}
                           onClick={() => void openUser(item, 'view')}
@@ -635,7 +650,7 @@ export default function UsersPage() {
                         {canManageUser(item) && (
                           <>
                             <button
-                              title="Chỉnh sửa / Edit"
+                              title={t("Chỉnh sửa", "Edit")}
                               aria-label="Edit user"
                               disabled={busy}
                               onClick={() => void openUser(item, 'edit')}
@@ -658,14 +673,14 @@ export default function UsersPage() {
                             >
                               {statuses.map((status) => (
                                 <option key={status} value={status}>
-                                  {status}
+                                  {statusLabel(status, language)}
                                 </option>
                               ))}
                             </select>
                             {canResetPassword(item) && (
                               <button
                                 type="button"
-                                title="Đặt lại mật khẩu / Reset Password"
+                                title={t("Đặt lại mật khẩu", "Reset password")}
                                 aria-label="Reset password"
                                 disabled={busy}
                                 onClick={() => openResetPassword(item)}
@@ -688,8 +703,8 @@ export default function UsersPage() {
                       className="p-12 text-center text-gray-500"
                     >
                       {error
-                        ? 'Không thể tải dữ liệu / Unable to load data'
-                        : 'Không tìm thấy người dùng / No users found'}
+                        ? t("Không thể tải dữ liệu", "Unable to load data")
+                        : t("Không tìm thấy người dùng", "No users found")}
                     </td>
                   </tr>
                 )}
@@ -697,6 +712,14 @@ export default function UsersPage() {
             </table>
           </div>
         )}
+        <div className="flex items-center justify-between gap-3 border-t p-4 text-sm">
+          <span>{filteredUsers.length} {t('người dùng', 'users')}</span>
+          <div className="flex items-center gap-3">
+            <button disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">{t('Trước', 'Previous')}</button>
+            <span>{currentPage}/{pageCount}</span>
+            <button disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">{t('Sau', 'Next')}</button>
+          </div>
+        </div>
       </section>
 
       {/* Create / Edit modal */}
@@ -723,8 +746,7 @@ export default function UsersPage() {
             setResetPasswordUser(null)
 
             setSuccess(
-              'Đặt lại mật khẩu thành công. ' +
-              'Người dùng phải đổi mật khẩu khi đăng nhập lại.'
+              t("Đặt lại mật khẩu thành công. Người dùng phải đổi mật khẩu khi đăng nhập lại.", "Password reset successfully. The user must change their password at next login.")
             )
           }}
         />
@@ -745,11 +767,11 @@ export default function UsersPage() {
                   id="user-detail-title"
                   className="text-xl font-bold text-[#302720]"
                 >
-                  Chi tiết người dùng
+                  {t("Chi tiết người dùng", "User details")}
                 </h2>
 
                 <p className="mt-1 text-sm text-[#95877c]">
-                  User details
+                  {t("Thông tin tài khoản", "Account information")}
                 </p>
               </div>
 
@@ -781,19 +803,19 @@ export default function UsersPage() {
             <div className="divide-y divide-[#eeeaf8] text-sm">
               {[
                 ['User ID', selectedUser.id],
-                ['Họ tên / Full name', selectedUser.fullName],
+                [t("Họ tên", "Full name"), selectedUser.fullName],
                 ['Username', selectedUser.username],
                 ['Email', selectedUser.email],
                 ['Tenant ID', selectedUser.tenantId ?? '—'],
-                ['Thương hiệu / Tenant', selectedUser.tenantCode ?? 'Platform'],
+                [t("Thương hiệu", "Brand"), tenantName(selectedUser)],
                 [
-                  'Vai trò / Role',
+                  t("Vai trò", "Role"),
                   selectedUser.roles
-                    .map((role) => USER_ROLE_LABELS[role] ?? role)
+                    .map((role) => roleLabel(role, language))
                     .join(', '),
                 ],
-                ['Ngày tạo / Created', formatDate(selectedUser.createdAt)],
-                ['Cập nhật / Updated', formatDate(selectedUser.updatedAt)],
+                [t("Ngày tạo", "Created"), formatDate(selectedUser.createdAt, language)],
+                [t("Cập nhật", "Updated"), formatDate(selectedUser.updatedAt, language)],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -809,7 +831,7 @@ export default function UsersPage() {
 
               <div className="flex items-center justify-between py-3">
                 <span className="text-[#95877c]">
-                  Trạng thái / Status
+                  {t("Trạng thái", "Status")}
                 </span>
 
                 <StatusBadge status={selectedUser.status} />
@@ -820,7 +842,7 @@ export default function UsersPage() {
               onClick={() => setSelectedUser(null)}
               className="mt-5 w-full rounded-xl bg-[#5865f2] py-3 text-sm font-semibold text-white hover:bg-[#4854df]"
             >
-              Đóng / Close
+              {t("Đóng", "Close")}
             </button>
           </div>
         </div>
