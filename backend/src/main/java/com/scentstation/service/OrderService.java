@@ -195,31 +195,69 @@ public class OrderService implements OrderPort {
         return orderMapper.toKioskResponse(order, null);
     }
 
-    @Transactional(readOnly = true)
-    public List<OrderResponse> getOrders(Long machineId, String status) {
-        CurrentUserPrincipal currentUser = requireManagementRole();
-        Long scopedTenantId = currentUser.isPlatformSuperAdmin() ? null : currentUser.tenantId();
-        if (!currentUser.isPlatformSuperAdmin() && scopedTenantId == null) {
-            throw new ResourceNotFoundException("Orders not found");
-        }
-        String normalizedStatus = (status == null || status.isBlank()) ? null : status.trim().toUpperCase(Locale.ROOT);
 
-        return orderRepository.search(scopedTenantId, machineId, normalizedStatus).stream()
-                .map(orderMapper::toResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getOrders(
+            Long machineId,
+            String status
+    ) {
+        CurrentUserPrincipal currentUser =
+                requireManagementRole();
+
+        Long scopedTenantId =
+                currentUser.isPlatformSuperAdmin()
+                        ? null
+                        : currentUser.tenantId();
+
+        if (!currentUser.isPlatformSuperAdmin()
+                && scopedTenantId == null) {
+            throw new ResourceNotFoundException(
+                    "Orders not found"
+            );
+        }
+
+        String normalizedStatus =
+                (status == null || status.isBlank())
+                        ? null
+                        : status.trim().toUpperCase(Locale.ROOT);
+
+        return orderRepository.searchEnrichedOrders(
+                scopedTenantId,
+                machineId,
+                normalizedStatus,
+                null
+        );
     }
 
     @Transactional(readOnly = true)
     public OrderResponse getOrder(Long orderId) {
-        CurrentUserPrincipal currentUser = requireManagementRole();
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        CurrentUserPrincipal currentUser =
+                requireManagementRole();
 
-        if (!currentUser.isPlatformSuperAdmin() && !Objects.equals(order.getTenantId(), currentUser.tenantId())) {
-            throw new ResourceNotFoundException("Order not found");
+        Long scopedTenantId =
+                currentUser.isPlatformSuperAdmin()
+                        ? null
+                        : currentUser.tenantId();
+
+        if (!currentUser.isPlatformSuperAdmin()
+                && scopedTenantId == null) {
+            throw new ResourceNotFoundException(
+                    "Order not found"
+            );
         }
 
-        return orderMapper.toResponse(order);
+        return orderRepository.searchEnrichedOrders(
+                scopedTenantId,
+                null,
+                null,
+                orderId
+        ).stream()
+                .findFirst()
+                .orElseThrow(
+                        () -> new ResourceNotFoundException(
+                                "Order not found"
+                        )
+                );
     }
 
     /**

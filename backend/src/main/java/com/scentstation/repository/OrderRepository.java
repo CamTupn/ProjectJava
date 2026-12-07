@@ -1,6 +1,7 @@
 package com.scentstation.repository;
 
 import com.scentstation.entity.Order;
+import com.scentstation.dto.response.OrderResponse;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -79,4 +80,52 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                     @Param("cutoff") LocalDateTime cutoff,
                     Pageable pageable);
 
+    @Query("""
+            SELECT new com.scentstation.dto.response.OrderResponse(
+                o.id,
+                o.tenantId,
+                o.machineId,
+                o.slotId,
+                o.productId,
+                o.productNameSnapshot,
+                o.unitPrice,
+                o.currency,
+                o.status,
+                o.expiresAt,
+                o.createdAt,
+                o.updatedAt,
+                t.name,
+                t.code,
+                m.machineCode,
+                l.name,
+                s.slotNumber
+            )
+            FROM Order o
+            LEFT JOIN Tenant t
+                ON t.id = o.tenantId
+            LEFT JOIN Machine m
+                ON m.id = o.machineId
+                AND m.tenantId = o.tenantId
+            LEFT JOIN m.location l
+                ON l.tenantId = o.tenantId
+            LEFT JOIN MachineSlot s
+                ON s.id = o.slotId
+                AND s.machine.id = o.machineId
+                AND s.machine.tenantId = o.tenantId
+            WHERE (:tenantId IS NULL
+                   OR o.tenantId = :tenantId)
+              AND (:machineId IS NULL
+                   OR o.machineId = :machineId)
+              AND (:status IS NULL
+                   OR o.status = :status)
+              AND (:orderId IS NULL
+                   OR o.id = :orderId)
+            ORDER BY o.id DESC
+            """)
+    List<OrderResponse> searchEnrichedOrders(
+            @Param("tenantId") Long tenantId,
+            @Param("machineId") Long machineId,
+            @Param("status") String status,
+            @Param("orderId") Long orderId
+    );
 }

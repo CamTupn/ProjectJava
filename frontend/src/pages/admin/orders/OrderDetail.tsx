@@ -1,180 +1,213 @@
-import type { Order } from '../../../types/orderTypes'
+import {
+  X,
+  Building2,
+  Cpu,
+  MapPin,
+  Layers,
+  Droplets,
+  Wallet,
+  CalendarDays,
+  Clock,
+  Info,
+} from 'lucide-react'
+
+import type { OrderResponse } from '../../../types/orderApiTypes'
+
 import OrderStatusBadge from './OrderStatusBadge'
 
-interface OrderDetailProps {
-  order: Order | null
-  onClose: () => void
-}
+import {
+  formatOrderCurrency,
+  formatOrderDate,
+  ORDER_STATUS_DESCRIPTION,
+} from './orderUtils'
 
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(amount)
+interface OrderDetailProps {
+  order: OrderResponse | null
+  onClose: () => void
+  language?: 'vi' | 'en'
+}
 
 export default function OrderDetail({
   order,
   onClose,
+  language = 'vi',
 }: OrderDetailProps) {
   if (!order) return null
 
+  const isVi = language === 'vi'
+  const locale = isVi ? 'vi-VN' : 'en-US'
+
+  const fields = [
+    {
+      icon: Building2,
+      label: isVi ? 'Thương hiệu' : 'Brand',
+      value: order.tenantName ?? `#${order.tenantId}`,
+      subValue: order.tenantCode,
+    },
+    {
+      icon: Cpu,
+      label: isVi ? 'Máy nước hoa' : 'Machine',
+      value: order.machineCode ?? `#${order.machineId}`,
+      subValue: `ID: ${order.machineId}`,
+    },
+    {
+      icon: MapPin,
+      label: isVi ? 'Địa điểm' : 'Location',
+      value:
+        order.locationName ??
+        (isVi ? 'Chưa cập nhật' : 'Not available'),
+    },
+    {
+      icon: Layers,
+      label: isVi ? 'Khe chứa' : 'Slot',
+      value:
+        order.slotNumber != null
+          ? `${isVi ? 'Khe số' : 'Slot'} ${order.slotNumber}`
+          : `ID: ${order.slotId}`,
+    },
+    {
+      icon: Droplets,
+      label: isVi ? 'Nước hoa' : 'Fragrance',
+      value: order.productName,
+    },
+    {
+      icon: Wallet,
+      label: isVi ? 'Số tiền đơn hàng' : 'Order amount',
+      value: formatOrderCurrency(
+        order.unitPrice,
+        order.currency,
+        locale,
+      ),
+    },
+    {
+      icon: CalendarDays,
+      label: isVi ? 'Ngày tạo' : 'Created at',
+      value: formatOrderDate(order.createdAt, language),
+    },
+    {
+      icon: Clock,
+      label: isVi ? 'Hết hạn lúc' : 'Expires at',
+      value: formatOrderDate(order.expiresAt, language),
+    },
+    {
+      icon: Clock,
+      label: isVi ? 'Cập nhật lần cuối' : 'Updated at',
+      value: formatOrderDate(order.updatedAt, language),
+    },
+  ]
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-xl">
-        {/* Header */}
-        <div className="flex items-start justify-between border-b border-gray-100 px-6 py-5">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="order-detail-title"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
           <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              Chi tiết đơn hàng
+            <h2
+              id="order-detail-title"
+              className="text-xl font-bold text-gray-900"
+            >
+              {isVi ? 'Chi tiết đơn hàng' : 'Order details'}
             </h2>
+
             <p className="mt-1 text-sm text-gray-500">
-              Thông tin chi tiết đơn {order.orderCode}
+              #{order.id}
             </p>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg px-3 py-1 text-2xl text-gray-400 hover:bg-gray-100"
+            aria-label={isVi ? 'Đóng' : 'Close'}
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
           >
-            ×
+            <X size={22} />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="max-h-[70vh] space-y-6 overflow-y-auto p-6">
-          {/* Order code */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#eef0ff] p-4">
+        <div className="space-y-5 overflow-y-auto p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-indigo-50 p-5">
             <div>
-              <p className="text-sm text-gray-500">Mã đơn hàng</p>
-              <p className="mt-1 text-lg font-bold text-[#4935df]">
-                {order.orderCode}
+              <p className="text-sm text-gray-500">
+                {isVi ? 'Mã đơn hàng' : 'Order ID'}
+              </p>
+
+              <p className="mt-1 text-xl font-bold text-indigo-700">
+                #{order.id}
               </p>
             </div>
 
-            <OrderStatusBadge status={order.status} />
+            <OrderStatusBadge
+              status={order.status}
+              language={language}
+            />
           </div>
 
-          {/* Customer information */}
-          <section>
-            <h3 className="mb-3 font-semibold text-gray-800">
-              Thông tin khách hàng
-            </h3>
+          <div className="flex items-start gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <Info
+              size={19}
+              className="mt-0.5 shrink-0 text-indigo-600"
+            />
 
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-100 p-4 sm:grid-cols-2">
-              <div>
-                <p className="text-sm text-gray-500">Tên khách hàng</p>
-                <p className="mt-1 font-medium text-gray-800">
-                  {order.customerName}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Số điện thoại</p>
-                <p className="mt-1 font-medium text-gray-800">
-                  {order.customerPhone}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Máy phục vụ</p>
-                <p className="mt-1 font-medium text-[#5865f2]">
-                  {order.machineCode}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Ngày tạo</p>
-                <p className="mt-1 font-medium text-gray-800">
-                  {order.createdAt}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Products */}
-          <section>
-            <h3 className="mb-3 font-semibold text-gray-800">
-              Sản phẩm trong đơn
-            </h3>
-
-            <div className="overflow-hidden rounded-xl border border-gray-100">
-              <table className="w-full text-sm">
-                <thead className="bg-[#f7f6ff] text-left text-gray-600">
-                  <tr>
-                    <th className="px-4 py-3">Sản phẩm</th>
-                    <th className="px-3 py-3 text-center">SL</th>
-                    <th className="px-4 py-3 text-right">Đơn giá</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {order.items.map((item) => (
-                    <tr
-                      key={item.productId}
-                      className="border-t border-gray-100"
-                    >
-                      <td className="px-4 py-3 font-medium text-gray-800">
-                        {item.productName}
-                      </td>
-
-                      <td className="px-3 py-3 text-center">
-                        {item.quantity}
-                      </td>
-
-                      <td className="px-4 py-3 text-right">
-                        {formatCurrency(item.unitPrice)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* Payment */}
-          <section className="space-y-3 rounded-xl border border-gray-100 p-4">
-            <div className="flex justify-between gap-3 text-sm">
-              <span className="text-gray-500">
-                Phương thức thanh toán
-              </span>
-
-              <span className="font-medium text-gray-800">
-                {order.paymentMethod}
-              </span>
-            </div>
-
-            <div className="flex justify-between gap-3 border-t border-gray-100 pt-3">
-              <span className="font-semibold text-gray-800">
-                Tổng thanh toán
-              </span>
-
-              <span className="text-lg font-bold text-[#4935df]">
-                {formatCurrency(order.totalAmount)}
-              </span>
-            </div>
-          </section>
-
-          {/* Note */}
-          {order.note && (
-            <section>
-              <h3 className="mb-2 font-semibold text-gray-800">
-                Ghi chú
-              </h3>
-
-              <p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
-                {order.note}
+            <div>
+              <p className="text-sm font-semibold text-indigo-900">
+                {isVi
+                  ? 'Ý nghĩa trạng thái'
+                  : 'Status information'}
               </p>
-            </section>
-          )}
+
+              <p className="mt-1 text-sm leading-relaxed text-gray-600">
+                {ORDER_STATUS_DESCRIPTION[order.status]?.[
+                  language
+                ] ?? order.status}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {fields.map((field) => {
+              const Icon = field.icon
+
+              return (
+                <div
+                  key={field.label}
+                  className="flex min-w-0 items-start gap-3 rounded-xl border border-gray-100 p-4"
+                >
+                  <div className="shrink-0 rounded-lg bg-indigo-50 p-2.5 text-indigo-600">
+                    <Icon size={18} />
+                  </div>
+
+                  <div className="min-w-0">
+                    <p className="text-xs text-gray-500">
+                      {field.label}
+                    </p>
+
+                    <p className="mt-1 break-words text-sm font-semibold text-gray-800">
+                      {field.value}
+                    </p>
+
+                    {field.subValue && (
+                      <p className="mt-1 text-xs text-gray-400">
+                        {field.subValue}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-end border-t border-gray-100 px-6 py-4">
+        <div className="flex justify-end border-t border-gray-100 p-4">
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-xl bg-[#4935df] px-6 py-3 text-sm font-semibold text-white hover:bg-[#3f2bc7]"
+            className="rounded-xl bg-[#5865f2] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#4935df]"
           >
-            Đóng
+            {isVi ? 'Đóng' : 'Close'}
           </button>
         </div>
       </div>

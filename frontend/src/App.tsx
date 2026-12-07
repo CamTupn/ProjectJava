@@ -179,15 +179,7 @@ function App() {
             }
           />
 
-          <Route
-            path="orders"
-            element={
-              <StaffPage
-                role="OPERATIONS_MANAGER"
-                section="orders"
-              />
-            }
-          />
+          <Route path="orders" element={<OrdersPage />} />
         </Route>
       </Route>
 

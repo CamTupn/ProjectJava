@@ -1,41 +1,30 @@
-import type { OrderStatus } from '../../../types/orderTypes'
+import type { OrderStatus } from '../../../types/orderApiTypes'
+
+import {
+  ORDER_STATUS_CONFIG,
+  ORDER_STATUS_DESCRIPTION,
+} from './orderUtils'
 
 interface OrderStatusBadgeProps {
   status: OrderStatus
-}
-
-const statusConfig: Record<
-  OrderStatus,
-  { label: string; className: string }
-> = {
-  PENDING: {
-    label: 'Chờ xử lý',
-    className: 'bg-yellow-50 text-yellow-700',
-  },
-  PROCESSING: {
-    label: 'Đang xử lý',
-    className: 'bg-blue-50 text-blue-700',
-  },
-  COMPLETED: {
-    label: 'Hoàn thành',
-    className: 'bg-green-50 text-green-700',
-  },
-  CANCELLED: {
-    label: 'Đã hủy',
-    className: 'bg-red-50 text-red-700',
-  },
+  language?: 'vi' | 'en'
 }
 
 export default function OrderStatusBadge({
   status,
+  language = 'vi',
 }: OrderStatusBadgeProps) {
-  const config = statusConfig[status]
+  const config = ORDER_STATUS_CONFIG[status]
+  const description = ORDER_STATUS_DESCRIPTION[status]
 
   return (
     <span
-      className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap ${config.className}`}
+      title={description?.[language] ?? status}
+      className={`inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${
+        config?.className ?? 'bg-gray-100 text-gray-600'
+      }`}
     >
-      {config.label}
+      {config?.[language] ?? status}
     </span>
   )
 }
