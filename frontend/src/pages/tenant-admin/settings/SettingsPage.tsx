@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import { useRef, useState } from 'react'
 import type { ReactNode, ElementType } from 'react'
 import {
@@ -148,6 +149,9 @@ function Toggle({
 }
 
 export default function SettingsPage() {
+  const [language] = useManagementLanguage()
+  const vi = language === 'vi'
+
   const [settings, setSettings] = useState<BrandSettings>(loadSettings)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -166,12 +170,12 @@ export default function SettingsPage() {
     if (!file) return
 
     if (!['image/png', 'image/jpeg', 'image/svg+xml'].includes(file.type)) {
-      setError('Vui lòng chọn file PNG, JPG hoặc SVG.')
+      setError((vi ? "Vui lòng chọn file PNG, JPG hoặc SVG." : "Please select a PNG, JPG or SVG file."))
       return
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      setError('Logo không được vượt quá 2MB.')
+      setError((vi ? "Logo không được vượt quá 2MB." : "Logo must not exceed 2 MB."))
       return
     }
 
@@ -184,22 +188,22 @@ export default function SettingsPage() {
 
   const handleSave = () => {
     if (!settings.name.trim()) {
-      setError('Vui lòng nhập tên thương hiệu.')
+      setError((vi ? "Vui lòng nhập tên thương hiệu." : "Please enter a brand name."))
       return
     }
 
     if (!settings.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.email)) {
-      setError('Email liên hệ không hợp lệ.')
+      setError((vi ? "Email liên hệ không hợp lệ." : "Invalid contact email."))
       return
     }
 
     if (settings.sprayDuration <= 0 || settings.sprayVolume <= 0) {
-      setError('Thời gian xịt và lượng nước hoa phải lớn hơn 0.')
+      setError((vi ? "Thời gian xịt và lượng nước hoa phải lớn hơn 0." : "Spray duration and volume must be positive."))
       return
     }
 
     if (settings.openingTime >= settings.closingTime) {
-      setError('Giờ đóng cửa phải sau giờ mở cửa.')
+      setError((vi ? "Giờ đóng cửa phải sau giờ mở cửa." : "Closing time must be after opening time."))
       return
     }
 
@@ -208,13 +212,13 @@ export default function SettingsPage() {
       setSaved(true)
       setError('')
     } catch {
-      setError('Không thể lưu cấu hình. Có thể logo quá lớn.')
+      setError((vi ? "Không thể lưu cấu hình. Có thể logo quá lớn." : "Unable to save settings. The logo may be too large."))
     }
   }
 
   const handleReset = () => {
     const confirmed = window.confirm(
-      'Bạn có chắc muốn khôi phục toàn bộ cài đặt thương hiệu mặc định?',
+      (vi ? "Bạn có chắc muốn khôi phục toàn bộ cài đặt thương hiệu mặc định?" : "Restore all default brand settings?"),
     )
 
     if (!confirmed) return
@@ -228,37 +232,34 @@ export default function SettingsPage() {
   const notificationItems = [
     {
       key: 'orderAlert' as const,
-      title: 'Đơn hàng mới',
-      description: 'Thông báo khi có đơn hàng mới được tạo.',
+      title: (vi ? "Đơn hàng mới" : "New order"),
+      description: (vi ? "Thông báo khi có đơn hàng mới được tạo." : "Notify when a new order is created."),
     },
     {
       key: 'offlineAlert' as const,
-      title: 'Máy nước hoa mất kết nối',
-      description: 'Thông báo khi thiết bị chuyển sang trạng thái Offline.',
+      title: (vi ? "Máy nước hoa mất kết nối" : "Machine disconnected"),
+      description: (vi ? "Thông báo khi thiết bị chuyển sang trạng thái Offline." : "Notify when a device goes offline."),
     },
     {
       key: 'lowStockAlert' as const,
-      title: 'Cảnh báo tồn kho thấp',
-      description: 'Thông báo khi lượng nước hoa trong khe máy xuống dưới ngưỡng.',
+      title: (vi ? "Cảnh báo tồn kho thấp" : "Low-stock alert"),
+      description: (vi ? "Thông báo khi lượng nước hoa trong khe máy xuống dưới ngưỡng." : "Notify when fragrance volume falls below the threshold."),
     },
     {
       key: 'completedOrderAlert' as const,
-      title: 'Đơn hàng hoàn thành',
-      description: 'Thông báo khi đơn hàng được xử lý hoàn tất.',
+      title: (vi ? "Đơn hàng hoàn thành" : "Order completed"),
+      description: (vi ? "Thông báo khi đơn hàng được xử lý hoàn tất." : "Notify when an order is completed."),
     },
   ]
 
   return (
     <div className="space-y-7">
+      <p role="note" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{vi ? "Cài đặt này chỉ lưu trên trình duyệt, chưa đồng bộ với Backend hoặc thiết bị." : "These settings are stored in this browser only, not synchronized with the backend or devices."}</p>
       {/* PAGE HEADER */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-[#302720]">
-            Cài đặt thương hiệu
-          </h1>
-          <p className="mt-1 text-sm text-[#95877c]">
-            Quản lý thông tin và cấu hình hoạt động của thương hiệu
-          </p>
+          <h1 className="text-2xl font-bold text-[#302720]">{vi ? "Cài đặt thương hiệu" : "Brand settings"}</h1>
+          <p className="mt-1 text-sm text-[#95877c]">{vi ? "Quản lý thông tin và cấu hình hoạt động của thương hiệu" : "Manage brand information and operating preferences"}</p>
         </div>
 
         <div className="flex flex-wrap gap-3">
@@ -267,27 +268,21 @@ export default function SettingsPage() {
             onClick={handleReset}
             className="flex items-center justify-center gap-2 rounded-xl border border-[#e5e4f5] bg-white px-5 py-3 text-sm font-semibold text-[#514b60] transition hover:bg-[#f7f7ff]"
           >
-            <RotateCcw size={17} />
-            Khôi phục mặc định
-          </button>
+            <RotateCcw size={17} />{vi ? "Khôi phục mặc định" : "Restore defaults"}</button>
 
           <button
             type="button"
             onClick={handleSave}
             className="flex items-center justify-center gap-2 rounded-xl bg-[#5145e5] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#4338ca]"
           >
-            <Save size={17} />
-            Lưu cấu hình
-          </button>
+            <Save size={17} />{vi ? "Lưu cấu hình" : "Save settings"}</button>
         </div>
       </div>
 
       {/* NOTIFICATIONS */}
       {saved && (
         <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
-          <CheckCircle2 size={18} />
-          Cài đặt thương hiệu đã được lưu thành công!
-        </div>
+          <CheckCircle2 size={18} />{vi ? "Cài đặt thương hiệu đã được lưu thành công!" : "Brand settings saved successfully!"}</div>
       )}
 
       {error && (
@@ -299,8 +294,8 @@ export default function SettingsPage() {
 
       {/* BRAND INFORMATION */}
       <SettingSection
-        title="Thông tin thương hiệu"
-        description="Thông tin nhận diện và liên hệ của thương hiệu"
+        title={(vi ? "Thông tin thương hiệu" : "Brand information")}
+        description={(vi ? "Thông tin nhận diện và liên hệ của thương hiệu" : "Brand identity and contact information")}
         icon={Store}
       >
         <div className="mb-6 flex flex-wrap items-center gap-5">
@@ -308,7 +303,7 @@ export default function SettingsPage() {
             {settings.logo ? (
               <img
                 src={settings.logo}
-                alt="Logo thương hiệu"
+                alt={(vi ? "Logo thương hiệu" : "Brand logo")}
                 className="h-full w-full object-contain"
               />
             ) : (
@@ -317,10 +312,8 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <p className="font-semibold text-[#302720]">Logo thương hiệu</p>
-            <p className="mt-1 text-xs text-[#95877c]">
-              PNG, JPG hoặc SVG. Tối đa 2MB.
-            </p>
+            <p className="font-semibold text-[#302720]">{vi ? "Logo thương hiệu" : "Brand logo"}</p>
+            <p className="mt-1 text-xs text-[#95877c]">{vi ? "PNG, JPG hoặc SVG. Tối đa 2MB." : "PNG, JPG or SVG. Up to 2 MB."}</p>
 
             <input
               ref={fileInputRef}
@@ -335,22 +328,20 @@ export default function SettingsPage() {
               onClick={() => fileInputRef.current?.click()}
               className="mt-3 flex items-center gap-2 rounded-lg border border-[#e5e4f5] px-3 py-2 text-sm font-medium text-[#5865f2] hover:bg-[#f7f7ff]"
             >
-              <Upload size={15} />
-              Tải logo lên
-            </button>
+              <Upload size={15} />{vi ? "Tải logo lên" : "Upload logo"}</button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <InputField
-            label="Tên thương hiệu"
+            label={(vi ? "Tên thương hiệu" : "Brand name")}
             value={settings.name}
             onChange={(v) => updateField('name', v)}
-            placeholder="Nhập tên thương hiệu"
+            placeholder={(vi ? "Nhập tên thương hiệu" : "Enter brand name")}
           />
 
           <InputField
-            label="Email liên hệ"
+            label={(vi ? "Email liên hệ" : "Contact email")}
             value={settings.email}
             onChange={(v) => updateField('email', v)}
             type="email"
@@ -358,28 +349,26 @@ export default function SettingsPage() {
           />
 
           <InputField
-            label="Số điện thoại"
+            label={(vi ? "Số điện thoại" : "Phone number")}
             value={settings.phone}
             onChange={(v) => updateField('phone', v)}
-            placeholder="Nhập số điện thoại"
+            placeholder={(vi ? "Nhập số điện thoại" : "Enter phone number")}
           />
 
           <InputField
-            label="Địa chỉ"
+            label={(vi ? "Địa chỉ" : "Address")}
             value={settings.address}
             onChange={(v) => updateField('address', v)}
-            placeholder="Nhập địa chỉ thương hiệu"
+            placeholder={(vi ? "Nhập địa chỉ thương hiệu" : "Enter brand address")}
           />
 
           <div className="md:col-span-2">
-            <label className="mb-2 block text-sm font-medium text-[#514b60]">
-              Mô tả thương hiệu
-            </label>
+            <label className="mb-2 block text-sm font-medium text-[#514b60]">{vi ? "Mô tả thương hiệu" : "Brand description"}</label>
             <textarea
               value={settings.description}
               onChange={(e) => updateField('description', e.target.value)}
               rows={3}
-              placeholder="Giới thiệu về thương hiệu..."
+              placeholder={(vi ? "Giới thiệu về thương hiệu..." : "About the brand...")}
               className="w-full rounded-xl border border-[#e5e4f5] px-4 py-3 text-sm outline-none transition focus:border-[#5865f2] focus:ring-2 focus:ring-[#eef0ff]"
             />
           </div>
@@ -388,41 +377,39 @@ export default function SettingsPage() {
 
       {/* OPERATING HOURS */}
       <SettingSection
-        title="Giờ hoạt động"
-        description="Thiết lập khung giờ phục vụ của thương hiệu"
+        title={(vi ? "Giờ hoạt động" : "Operating hours")}
+        description={(vi ? "Thiết lập khung giờ phục vụ của thương hiệu" : "Configure brand service hours")}
         icon={Clock}
       >
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <InputField
-            label="Giờ mở cửa"
+            label={(vi ? "Giờ mở cửa" : "Opening time")}
             type="time"
             value={settings.openingTime}
             onChange={(v) => updateField('openingTime', v)}
           />
 
           <InputField
-            label="Giờ đóng cửa"
+            label={(vi ? "Giờ đóng cửa" : "Closing time")}
             type="time"
             value={settings.closingTime}
             onChange={(v) => updateField('closingTime', v)}
           />
         </div>
 
-        <p className="mt-4 rounded-xl bg-[#f4f3ff] p-4 text-sm text-[#5145a5]">
-          Khung giờ hoạt động được áp dụng cho các điểm phục vụ thuộc thương hiệu.
-        </p>
+        <p className="mt-4 rounded-xl bg-[#f4f3ff] p-4 text-sm text-[#5145a5]">{vi ? "Khung giờ hoạt động được áp dụng cho các điểm phục vụ thuộc thương hiệu." : "Preferred service hours for brand locations."}</p>
       </SettingSection>
 
       {/* MACHINE CONFIGURATION */}
       <SettingSection
-        title="Cấu hình máy nước hoa"
-        description="Thiết lập thông số cho chức năng xịt thử nước hoa"
+        title={(vi ? "Cấu hình máy nước hoa" : "Fragrance machine settings")}
+        description={(vi ? "Thiết lập thông số cho chức năng xịt thử nước hoa" : "Configure fragrance spray preferences")}
         icon={Droplets}
       >
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div>
             <InputField
-              label="Thời gian xịt thử (giây)"
+              label={(vi ? "Thời gian xịt thử (giây)" : "Spray duration (seconds)")}
               type="number"
               min={1}
               step={1}
@@ -431,14 +418,12 @@ export default function SettingsPage() {
                 updateField('sprayDuration', Number(v))
               }
             />
-            <p className="mt-2 text-xs text-[#95877c]">
-              Thời gian máy kích hoạt vòi xịt cho mỗi lần thử.
-            </p>
+            <p className="mt-2 text-xs text-[#95877c]">{vi ? "Thời gian máy kích hoạt vòi xịt cho mỗi lần thử." : "Preferred nozzle activation duration per spray."}</p>
           </div>
 
           <div>
             <InputField
-              label="Lượng nước hoa mỗi lần xịt (ml)"
+              label={(vi ? "Lượng nước hoa mỗi lần xịt (ml)" : "Fragrance per spray (ml)")}
               type="number"
               min={0.01}
               step={0.01}
@@ -447,30 +432,23 @@ export default function SettingsPage() {
                 updateField('sprayVolume', Number(v))
               }
             />
-            <p className="mt-2 text-xs text-[#95877c]">
-              Lượng nước hoa tiêu thụ dự kiến cho mỗi lần xịt.
-            </p>
+            <p className="mt-2 text-xs text-[#95877c]">{vi ? "Lượng nước hoa tiêu thụ dự kiến cho mỗi lần xịt." : "Estimated fragrance consumed per spray."}</p>
           </div>
         </div>
 
         <div className="mt-5 rounded-xl bg-[#f4f3ff] p-4">
-          <p className="text-sm font-semibold text-[#5145a5]">
-            Ví dụ tính lượng nước hoa tiêu thụ
-          </p>
-          <p className="mt-2 text-sm text-[#514b60]">
-            Nếu mỗi lần xịt sử dụng {settings.sprayVolume || 0} ml,
-            sau 100 lần xịt sẽ tiêu thụ khoảng:
-          </p>
+          <p className="text-sm font-semibold text-[#5145a5]">{vi ? "Ví dụ tính lượng nước hoa tiêu thụ" : "Fragrance consumption example"}</p>
+          <p className="mt-2 text-sm text-[#514b60]">{vi ? "Nếu mỗi lần xịt sử dụng" : "If each spray uses"}{" "}{settings.sprayVolume || 0}{" "}{vi ? "ml, sau 100 lần xịt sẽ tiêu thụ khoảng:" : "ml, 100 sprays will consume approximately:"}</p>
           <p className="mt-2 text-xl font-bold text-[#5865f2]">
-            {((settings.sprayVolume || 0) * 100).toLocaleString('vi-VN')} ml
+            {((settings.sprayVolume || 0) * 100).toLocaleString((vi ? 'vi-VN' : 'en-US'))} ml
           </p>
         </div>
       </SettingSection>
 
       {/* NOTIFICATION SETTINGS */}
       <SettingSection
-        title="Cấu hình thông báo"
-        description="Chọn những sự kiện mà thương hiệu muốn nhận thông báo"
+        title={(vi ? "Cấu hình thông báo" : "Notification settings")}
+        description={(vi ? "Chọn những sự kiện mà thương hiệu muốn nhận thông báo" : "Choose events for brand notifications")}
         icon={Bell}
       >
         <div className="space-y-5">
@@ -499,27 +477,21 @@ export default function SettingsPage() {
 
       {/* BOTTOM SAVE */}
       <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-[#e5e4f5] bg-white p-5 shadow-sm sm:flex-row">
-        <p className="text-sm text-[#95877c]">
-          Hãy lưu thay đổi sau khi hoàn tất cấu hình.
-        </p>
+        <p className="text-sm text-[#95877c]">{vi ? "Hãy lưu thay đổi sau khi hoàn tất cấu hình." : "Save changes when you finish configuring settings."}</p>
 
         <div className="flex gap-3">
           <button
             type="button"
             onClick={handleReset}
             className="rounded-xl border border-[#e5e4f5] px-5 py-3 text-sm font-semibold text-[#514b60] transition hover:bg-[#f7f7ff]"
-          >
-            Khôi phục mặc định
-          </button>
+          >{vi ? "Khôi phục mặc định" : "Restore defaults"}</button>
 
           <button
             type="button"
             onClick={handleSave}
             className="flex items-center gap-2 rounded-xl bg-[#5145e5] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#4338ca]"
           >
-            <Save size={17} />
-            Lưu tất cả cài đặt
-          </button>
+            <Save size={17} />{vi ? "Lưu tất cả cài đặt" : "Save all settings"}</button>
         </div>
       </div>
     </div>

@@ -1,9 +1,10 @@
+import { roleLabel } from './userLabels'
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import { useState, type FormEvent } from 'react'
 import { X, Save, Eye, EyeOff } from 'lucide-react'
 
 import type { Tenant } from '../../../types/tenant'
 import {
-  USER_ROLE_LABELS,
   type User,
   type CreateUserRequest,
   type UpdateUserRequest,
@@ -39,6 +40,8 @@ export default function UserForm({
   onCreate,
   onUpdate,
 }: UserFormProps) {
+  const [language] = useManagementLanguage()
+  const t = (vi: string, en: string) => language === 'vi' ? vi : en
   const isEditing = Boolean(initialData)
 
   const [fullName, setFullName] = useState(
@@ -80,19 +83,19 @@ export default function UserForm({
     setError('')
 
     if (!fullName.trim()) {
-      setError('Vui lòng nhập họ tên / Full name is required')
+      setError(t("Vui lòng nhập họ tên", "Full name is required"))
       return
     }
 
     if (!email.trim()) {
-      setError('Vui lòng nhập email / Email is required')
+      setError(t("Vui lòng nhập email", "Email is required"))
       return
     }
 
     if (!isEditing) {
       if (!/^[a-zA-Z0-9_.-]{3,100}$/.test(username.trim())) {
         setError(
-          'Username phải từ 3–100 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.',
+          t("Username phải từ 3–100 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.", "Username must be 3–100 characters: letters, digits, dots, underscores or hyphens."),
         )
         return
       }
@@ -102,12 +105,12 @@ export default function UserForm({
         !password.trim() ||
         new TextEncoder().encode(password).length > 72
       ) {
-        setError('Mật khẩu tối thiểu 8 ký tự và tối đa 72 bytes.')
+        setError(t("Mật khẩu tối thiểu 8 ký tự và tối đa 72 bytes.", "Password must be at least 8 characters and at most 72 bytes."))
         return
       }
 
       if (isSuperAdmin && !tenantId) {
-        setError('Vui lòng chọn thương hiệu / Please select a tenant')
+        setError(t("Vui lòng chọn thương hiệu", "Please select a brand"))
         return
       }
     }
@@ -159,12 +162,12 @@ export default function UserForm({
               className="text-xl font-bold text-[#302720]"
             >
               {isEditing
-                ? 'Chỉnh sửa người dùng'
-                : 'Thêm người dùng'}
+                ? t("Chỉnh sửa người dùng", "Edit user")
+                : t("Thêm người dùng", "Add user")}
             </h2>
 
             <p className="mt-1 text-sm text-[#95877c]">
-              {isEditing ? 'Edit user account' : 'Create new user account'}
+              {isEditing ? t('Cập nhật thông tin tài khoản', 'Edit user account') : t('Tạo tài khoản mới', 'Create new user account')}
             </p>
           </div>
 
@@ -192,7 +195,7 @@ export default function UserForm({
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <label className="mb-2 block text-sm font-semibold text-[#302720]">
-                Họ tên / Full name *
+                {t("Họ tên", "Full name *")}
               </label>
 
               <input
@@ -208,7 +211,7 @@ export default function UserForm({
 
             <div>
               <label className="mb-2 block text-sm font-semibold text-[#302720]">
-                Tên đăng nhập / Username *
+                {t("Tên đăng nhập", "Username *")}
               </label>
 
               <input
@@ -245,7 +248,7 @@ export default function UserForm({
           {!isEditing && (
             <div>
               <label className="mb-2 block text-sm font-semibold text-[#302720]">
-                Mật khẩu / Password *
+                {t("Mật khẩu", "Password *")}
               </label>
 
               <div className="relative">
@@ -259,7 +262,7 @@ export default function UserForm({
                   required
                   disabled={saving}
                   autoComplete="new-password"
-                  placeholder="Tối thiểu 8 ký tự"
+                  placeholder={t("Tối thiểu 8 ký tự", "At least 8 characters")}
                 />
 
                 <button
@@ -276,13 +279,13 @@ export default function UserForm({
 
           <div>
             <label className="mb-2 block text-sm font-semibold text-[#302720]">
-              Thương hiệu / Tenant
+              {t("Thương hiệu", "Brand")}
             </label>
 
             {isEditing ? (
               <input
                 className={inputClass}
-                value={initialData?.tenantCode ?? 'Platform'}
+                value={tenants.find(tenant => tenant.id === initialData?.tenantId)?.name ?? initialData?.tenantCode ?? t('Toàn hệ thống', 'Platform')}
                 disabled
               />
             ) : isSuperAdmin ? (
@@ -293,7 +296,7 @@ export default function UserForm({
                 required
                 disabled={saving}
               >
-                <option value="">Chọn thương hiệu / Select tenant</option>
+                <option value="">{t("Chọn thương hiệu", "Select brand")}</option>
 
                 {activeTenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
@@ -304,7 +307,7 @@ export default function UserForm({
             ) : (
               <input
                 className={inputClass}
-                value="Thương hiệu hiện tại / Current tenant"
+                value={t("Thương hiệu hiện tại", "Current brand")}
                 disabled
               />
             )}
@@ -312,14 +315,14 @@ export default function UserForm({
 
           <div>
             <label className="mb-2 block text-sm font-semibold text-[#302720]">
-              Vai trò / Role
+              {t("Vai trò", "Role")}
             </label>
 
             {isEditing ? (
               <input
                 className={inputClass}
                 value={initialData?.roles
-                  .map((role) => USER_ROLE_LABELS[role])
+                  .map((role) => roleLabel(role, language))
                   .join(', ') ?? ''}
                 disabled
               />
@@ -332,7 +335,7 @@ export default function UserForm({
               >
                 {availableRoles.map((role) => (
                   <option key={role} value={role}>
-                    {USER_ROLE_LABELS[role]}
+                    {roleLabel(role, language)}
                   </option>
                 ))}
               </select>
@@ -341,8 +344,8 @@ export default function UserForm({
 
           <div className="rounded-xl bg-[#f7f6ff] p-4 text-sm text-[#76675c]">
             {isEditing
-              ? 'Chỉ có thể cập nhật họ tên và email. / Only full name and email can be updated.'
-              : 'Tài khoản mới có trạng thái ACTIVE. / New accounts are active by default.'}
+              ? t("Chỉ có thể cập nhật họ tên và email.", "Only full name and email can be updated.")
+              : t("Tài khoản mới ở trạng thái hoạt động.", "New accounts are active by default.")}
           </div>
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-[#eeeaf8] pt-5">
@@ -352,7 +355,7 @@ export default function UserForm({
               disabled={saving}
               className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-semibold hover:bg-gray-50"
             >
-              Hủy / Cancel
+              {t("Hủy", "Cancel")}
             </button>
 
             <button
@@ -363,8 +366,8 @@ export default function UserForm({
               <Save size={17} />
 
               {saving
-                ? 'Đang lưu / Saving...'
-                : 'Lưu tài khoản / Save'}
+                ? t("Đang lưu", "Saving...")
+                : t("Lưu tài khoản", "Save account")}
             </button>
           </div>
         </form>

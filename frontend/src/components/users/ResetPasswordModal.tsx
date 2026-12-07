@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
 import { useState, type FormEvent } from 'react'
 
 import {
@@ -29,6 +30,8 @@ export default function ResetPasswordModal({
   onClose,
   onSuccess,
 }: ResetPasswordModalProps) {
+  const [language] = useManagementLanguage()
+  const t = (vi: string, en: string) => language === 'vi' ? vi : en
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] =
     useState('')
@@ -50,7 +53,7 @@ export default function ResetPasswordModal({
 
     if (password.trim().length < 8) {
       setError(
-        'Mật khẩu phải có ít nhất 8 ký tự.'
+        t("Mật khẩu phải có ít nhất 8 ký tự.", "Password must contain at least 8 characters.")
       )
       return
     }
@@ -59,14 +62,14 @@ export default function ResetPasswordModal({
       new TextEncoder().encode(password).length > 72
     ) {
       setError(
-        'Mật khẩu không được vượt quá 72 byte.'
+        t("Mật khẩu không được vượt quá 72 byte.", "Password must not exceed 72 bytes.")
       )
       return
     }
 
     if (password !== confirmPassword) {
       setError(
-        'Mật khẩu xác nhận không khớp.'
+        t("Mật khẩu xác nhận không khớp.", "Passwords do not match.")
       )
       return
     }
@@ -113,18 +116,18 @@ export default function ResetPasswordModal({
                 id="reset-password-title"
                 className="text-xl font-bold text-[#302720]"
               >
-                Đặt lại mật khẩu
+                {t("Đặt lại mật khẩu", "Reset password")}
               </h2>
 
               <p className="mt-1 text-sm text-[#95877c]">
-                Reset Password
+                {t("Thiết lập mật khẩu tạm thời", "Temporary password setup")}
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            aria-label="Đóng"
+            aria-label={t("Đóng", "Close")}
             disabled={loading}
             onClick={onClose}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"
@@ -166,14 +169,11 @@ export default function ResetPasswordModal({
           <div className="text-xs leading-relaxed text-amber-800">
 
             <p className="font-semibold">
-              Lưu ý bảo mật
+              {t("Lưu ý bảo mật", "Security notice")}
             </p>
 
             <p className="mt-1">
-              Mật khẩu hiện tại sẽ không còn hiệu lực.
-              Các phiên đăng nhập cũ sẽ bị thu hồi.
-              Người dùng phải đổi mật khẩu sau khi
-              đăng nhập bằng mật khẩu tạm thời.
+              {t("Mật khẩu hiện tại sẽ không còn hiệu lực. Các phiên đăng nhập cũ sẽ bị thu hồi. Người dùng phải đổi mật khẩu sau khi đăng nhập bằng mật khẩu tạm thời.", "The current password will become invalid. Existing sessions will be revoked. The user must change their password after signing in with the temporary password.")}
             </p>
           </div>
         </div>
@@ -203,7 +203,7 @@ export default function ResetPasswordModal({
               htmlFor="temporary-password"
               className="mb-2 block text-sm font-semibold text-[#302720]"
             >
-              Mật khẩu tạm thời
+              {t("Mật khẩu tạm thời", "Temporary password")}
             </label>
 
             <div className="relative">
@@ -215,7 +215,7 @@ export default function ResetPasswordModal({
                 onChange={(event) =>
                   setPassword(event.target.value)
                 }
-                placeholder="Nhập mật khẩu tạm thời"
+                placeholder={t("Nhập mật khẩu tạm thời", "Enter temporary password")}
                 autoComplete="new-password"
                 disabled={loading}
                 required
@@ -227,8 +227,8 @@ export default function ResetPasswordModal({
                 type="button"
                 aria-label={
                   showPassword
-                    ? 'Ẩn mật khẩu'
-                    : 'Hiện mật khẩu'
+                    ? t("Ẩn mật khẩu", "Hide password")
+                    : t("Hiện mật khẩu", "Show password")
                 }
                 onClick={() =>
                   setShowPassword((value) => !value)
@@ -242,7 +242,7 @@ export default function ResetPasswordModal({
             </div>
 
             <p className="mt-2 text-xs text-slate-400">
-              Mật khẩu phải có ít nhất 8 ký tự.
+              {t("Mật khẩu phải có ít nhất 8 ký tự.", "Password must contain at least 8 characters.")}
             </p>
           </div>
 
@@ -252,7 +252,7 @@ export default function ResetPasswordModal({
               htmlFor="confirm-temporary-password"
               className="mb-2 block text-sm font-semibold text-[#302720]"
             >
-              Xác nhận mật khẩu tạm thời
+              {t("Xác nhận mật khẩu tạm thời", "Confirm temporary password")}
             </label>
 
             <input
@@ -262,7 +262,7 @@ export default function ResetPasswordModal({
               onChange={(event) =>
                 setConfirmPassword(event.target.value)
               }
-              placeholder="Nhập lại mật khẩu"
+              placeholder={t("Nhập lại mật khẩu", "Re-enter password")}
               autoComplete="new-password"
               disabled={loading}
               required
@@ -271,8 +271,7 @@ export default function ResetPasswordModal({
           </div>
 
           <p className="text-xs leading-relaxed text-slate-500">
-            Hãy cung cấp mật khẩu tạm thời cho người dùng
-            qua một kênh liên lạc an toàn.
+            {t("Hãy cung cấp mật khẩu tạm thời cho người dùng qua một kênh liên lạc an toàn.", "Share the temporary password through a secure channel.")}
           </p>
 
           {/* Actions */}
@@ -284,7 +283,7 @@ export default function ResetPasswordModal({
               onClick={onClose}
               className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              Hủy / Cancel
+              {t("Hủy", "Cancel")}
             </button>
 
             <button
@@ -298,12 +297,12 @@ export default function ResetPasswordModal({
                     size={18}
                     className="animate-spin"
                   />
-                  Đang xử lý...
+                  {t("Đang xử lý...", "Processing...")}
                 </>
               ) : (
                 <>
                   <KeyRound size={18} />
-                  Đặt lại mật khẩu
+                  {t("Đặt lại mật khẩu", "Reset password")}
                 </>
               )}
             </button>

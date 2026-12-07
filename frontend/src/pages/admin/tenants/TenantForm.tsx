@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import { useState, type FormEvent } from 'react'
 import { X, Building2 } from 'lucide-react'
 import type { Tenant, TenantRequest } from '../../../types/tenant'
@@ -14,6 +15,8 @@ export default function TenantForm({
   onClose,
   onSubmit,
 }: TenantFormProps) {
+  const [language] = useManagementLanguage()
+  const isVi = language === 'vi'
   const [name, setName] = useState(initialData?.name ?? '')
   const [code, setCode] = useState(initialData?.code ?? '')
   const [saving, setSaving] = useState(false)
@@ -31,12 +34,12 @@ export default function TenantForm({
     }
 
     if (!data.name || data.name.length > 150) {
-      setError('Tên thương hiệu phải từ 1 đến 150 ký tự.')
+      setError((isVi ? 'Tên thương hiệu phải từ 1 đến 150 ký tự.' : 'Brand name must contain 1–150 characters.'))
       return
     }
 
     if (!/^[A-Z0-9_-]{1,50}$/.test(data.code)) {
-      setError('Mã Tenant phải từ 1 đến 50 ký tự, chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới.')
+      setError((isVi ? 'Mã Tenant phải từ 1 đến 50 ký tự, chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới.' : 'Brand code must contain 1–50 letters, digits, hyphens or underscores.'))
       return
     }
 
@@ -68,11 +71,11 @@ export default function TenantForm({
             <div>
               <h2 id="tenant-form-title" className="text-lg font-bold text-[#302720]">
                 {initialData
-                  ? 'Chỉnh sửa thương hiệu'
-                  : 'Thêm thương hiệu mới'}
+                  ? (isVi ? 'Chỉnh sửa thương hiệu' : 'Edit brand')
+                  : (isVi ? 'Thêm thương hiệu mới' : 'Create brand')}
               </h2>
               <p className="mt-1 text-xs text-[#95877c]">
-                {initialData ? 'Edit tenant' : 'Create tenant'}
+                {isVi ? 'Thông tin thương hiệu' : 'Brand information'}
               </p>
             </div>
           </div>
@@ -81,7 +84,7 @@ export default function TenantForm({
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={(isVi ? (isVi ? 'Đóng' : 'Close') : 'Close')}
             className="rounded-lg p-2 text-[#95877c] hover:bg-[#f1efff] hover:text-[#5865f2] disabled:opacity-50"
           >
             <X size={20} />
@@ -91,7 +94,7 @@ export default function TenantForm({
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
           <div>
             <label htmlFor="tenant-name" className="mb-2 block text-sm font-medium text-[#302720]">
-              Tên thương hiệu / Brand name
+              {(isVi ? 'Tên thương hiệu' : 'Brand name')}
               <span className="text-red-500"> *</span>
             </label>
 
@@ -105,14 +108,14 @@ export default function TenantForm({
                 setName(e.target.value)
                 setError('')
               }}
-              placeholder="VD: Brand Aroma"
+              placeholder={(isVi ? (isVi ? 'VD: Brand Aroma' : 'e.g. Brand Aroma') : 'e.g. Brand Aroma')}
               className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm outline-none focus:border-[#5865f2] focus:ring-2 focus:ring-[#5865f2]/10"
             />
           </div>
 
           <div>
             <label htmlFor="tenant-code" className="mb-2 block text-sm font-medium text-[#302720]">
-              Mã Tenant / Tenant code
+              {(isVi ? 'Mã thương hiệu' : 'Brand code')}
               <span className="text-red-500"> *</span>
             </label>
 
@@ -126,28 +129,28 @@ export default function TenantForm({
                 setCode(e.target.value.toUpperCase())
                 setError('')
               }}
-              placeholder="VD: BRAND-AROMA"
+              placeholder={(isVi ? (isVi ? 'VD: BRAND-AROMA' : 'e.g. BRAND-AROMA') : 'e.g. BRAND-AROMA')}
               className="w-full rounded-xl border border-[#e8e5f5] px-4 py-3 text-sm uppercase outline-none focus:border-[#5865f2] focus:ring-2 focus:ring-[#5865f2]/10"
             />
 
             <p className="mt-2 text-xs text-[#95877c]">
-              Mã định danh duy nhất của thương hiệu.
+              {(isVi ? 'Mã định danh duy nhất của thương hiệu.' : 'Unique identifier for the brand.')}
             </p>
           </div>
 
           <div className="rounded-xl border border-[#e8e7f5] bg-[#f6f5ff] p-4">
             <p className="text-xs text-[#95877c]">
-              Trạng thái / Status
+              {(isVi ? 'Trạng thái' : 'Status')}
             </p>
 
             <p className="mt-1 text-sm font-semibold text-[#5865f2]">
-              {initialData?.status ?? 'ACTIVE'}
+              {({ ACTIVE: isVi ? 'Đang hoạt động' : 'Active', SUSPENDED: isVi ? 'Tạm khóa' : 'Suspended', INACTIVE: isVi ? 'Ngừng hoạt động' : 'Inactive' })[initialData?.status ?? 'ACTIVE']}
             </p>
 
             <p className="mt-2 text-xs text-slate-500">
               {initialData
-                ? 'Trạng thái hiện chỉ được xem.'
-                : 'Thương hiệu mới mặc định ở trạng thái hoạt động.'}
+                ? (isVi ? 'Trạng thái hiện chỉ được xem.' : 'Status is read-only here.')
+                : (isVi ? 'Thương hiệu mới mặc định ở trạng thái hoạt động.' : 'New brands are active by default.')}
             </p>
           </div>
 
@@ -164,7 +167,7 @@ export default function TenantForm({
               onClick={onClose}
               className="rounded-xl border border-[#e8e5f5] px-5 py-2.5 text-sm font-medium text-[#76675c] hover:bg-[#f5f4ff] disabled:opacity-50"
             >
-              Hủy / Cancel
+              {(isVi ? 'Hủy' : 'Cancel')}
             </button>
 
             <button
@@ -173,10 +176,10 @@ export default function TenantForm({
               className="rounded-xl bg-[#5865f2] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#4854df] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving
-                ? 'Đang lưu...'
+                ? (isVi ? 'Đang lưu...' : 'Saving...')
                 : initialData
-                  ? 'Lưu thay đổi'
-                  : 'Thêm thương hiệu'}
+                  ? (isVi ? 'Lưu thay đổi' : 'Save changes')
+                  : (isVi ? 'Thêm thương hiệu' : 'Add brand')}
             </button>
           </div>
         </form>

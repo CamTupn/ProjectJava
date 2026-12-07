@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import {useMemo, useState } from 'react'
 import { X, Cpu } from 'lucide-react'
 import type {
@@ -22,6 +23,9 @@ export default function MachineForm({
   onClose,
   onSubmit,
 }: MachineFormProps) {
+  const [language] = useManagementLanguage()
+  const vi = language === 'vi'
+
   const [formData, setFormData] = useState<MachineRequest>(() =>
     initialData
       ? {
@@ -133,19 +137,19 @@ export default function MachineForm({
     e.preventDefault()
 
     const nextErrors = {
-      tenantId: formData.tenantId ? '' : 'Vui lòng chọn thương hiệu',
+      tenantId: formData.tenantId ? '' : (vi ? "Vui lòng chọn thương hiệu" : "Please select a brand"),
       machineCode: formData.machineCode.trim()
         ? ''
-        : 'Vui lòng nhập mã máy',
+        : (vi ? "Vui lòng nhập mã máy" : "Please enter a machine code"),
       serialNumber: formData.serialNumber.trim()
         ? ''
-        : 'Vui lòng nhập số serial',
+        : (vi ? "Vui lòng nhập số serial" : "Please enter a serial number"),
       deviceIdentity: formData.deviceIdentity.trim()
         ? ''
-        : 'Vui lòng nhập định danh thiết bị',
+        : (vi ? "Vui lòng nhập định danh thiết bị" : "Please enter a device identity"),
       firmwareVersion: formData.firmwareVersion.trim()
         ? ''
-        : 'Vui lòng nhập phiên bản firmware',
+        : (vi ? "Vui lòng nhập phiên bản firmware" : "Please enter a firmware version"),
     }
 
     setErrors(nextErrors)
@@ -172,11 +176,9 @@ export default function MachineForm({
 
             <div>
               <h2 className="text-lg font-bold text-[#302720]">
-                {initialData ? 'Chỉnh sửa máy nước hoa' : 'Thêm máy nước hoa mới'}
+                {initialData ? (vi ? "Chỉnh sửa máy nước hoa" : "Edit fragrance machine") : (vi ? "Thêm máy nước hoa mới" : "Add fragrance machine")}
               </h2>
-              <p className="mt-1 text-sm text-[#95877c]">
-                Quản lý thông tin và cấu hình thiết bị
-              </p>
+              <p className="mt-1 text-sm text-[#95877c]">{vi ? "Quản lý thông tin và cấu hình thiết bị" : "Manage device information and configuration"}</p>
             </div>
           </div>
 
@@ -192,8 +194,7 @@ export default function MachineForm({
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Thương hiệu <span className="text-red-500">*</span>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Thương hiệu" : "Brand"}<span className="text-red-500">*</span>
               </label>
 
               <select
@@ -201,7 +202,7 @@ export default function MachineForm({
                 onChange={(e) => handleTenantChange(Number(e.target.value))}
                 className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value={0}>Chọn thương hiệu</option>
+                <option value={0}>{vi ? "Chọn thương hiệu" : "Select brand"}</option>
                 {tenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
                     {tenant.name}
@@ -215,9 +216,7 @@ export default function MachineForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Địa điểm lắp đặt
-              </label>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Địa điểm lắp đặt" : "Installation location"}</label>
 
               <select
                 value={formData.locationId ?? ''}
@@ -229,7 +228,7 @@ export default function MachineForm({
                 }
                 className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="">Chưa gán địa điểm</option>
+                <option value="">{vi ? "Chưa gán địa điểm" : "No location assigned"}</option>
                 {filteredLocations.map((location) => (
                   <option key={location.id} value={location.id}>
                     {location.name}
@@ -239,8 +238,7 @@ export default function MachineForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Mã máy <span className="text-red-500">*</span>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Mã máy" : "Machine code"}<span className="text-red-500">*</span>
               </label>
 
               <input
@@ -290,8 +288,7 @@ export default function MachineForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Phiên bản Firmware <span className="text-red-500">*</span>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Phiên bản Firmware" : "Firmware version"}<span className="text-red-500">*</span>
               </label>
 
               <input
@@ -307,9 +304,7 @@ export default function MachineForm({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Trạng thái kết nối
-              </label>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Trạng thái kết nối" : "Connection status"}</label>
 
               <select
                 value={formData.connectionStatus}
@@ -321,15 +316,13 @@ export default function MachineForm({
                 }
                 className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="ONLINE">Đang kết nối</option>
-                <option value="OFFLINE">Ngoại tuyến</option>
+                <option value="ONLINE">{vi ? "Đang kết nối" : "Online"}</option>
+                <option value="OFFLINE">{vi ? "Ngoại tuyến" : "Offline"}</option>
               </select>
             </div>
 
             <div className="md:col-span-2">
-              <label className="mb-2 block text-sm font-medium text-[#302720]">
-                Trạng thái vận hành
-              </label>
+              <label className="mb-2 block text-sm font-medium text-[#302720]">{vi ? "Trạng thái vận hành" : "Operational status"}</label>
 
               <select
                 value={formData.operationalStatus}
@@ -341,10 +334,10 @@ export default function MachineForm({
                 }
                 className="w-full rounded-xl border border-[#e8e5f5] bg-white px-4 py-3 text-sm outline-none focus:border-[#5865f2]"
               >
-                <option value="ACTIVE">Đang hoạt động</option>
-                <option value="MAINTENANCE">Đang bảo trì</option>
-                <option value="DISABLED">Đã vô hiệu hóa</option>
-                <option value="ERROR">Đang gặp lỗi</option>
+                <option value="ACTIVE">{vi ? "Đang hoạt động" : "Active"}</option>
+                <option value="MAINTENANCE">{vi ? "Đang bảo trì" : "Under maintenance"}</option>
+                <option value="DISABLED">{vi ? "Đã vô hiệu hóa" : "Disabled"}</option>
+                <option value="ERROR">{vi ? "Đang gặp lỗi" : "Fault"}</option>
               </select>
             </div>
           </div>
@@ -354,15 +347,13 @@ export default function MachineForm({
               type="button"
               onClick={onClose}
               className="rounded-xl border border-[#e8e5f5] px-5 py-2.5 text-sm font-medium text-[#76675c] transition hover:bg-[#f5f4ff]"
-            >
-              Hủy
-            </button>
+            >{vi ? "Hủy" : "Cancel"}</button>
 
             <button
               type="submit"
               className="rounded-xl bg-[#5865f2] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4854df]"
             >
-              {initialData ? 'Lưu thay đổi' : 'Thêm máy'}
+              {initialData ? (vi ? "Lưu thay đổi" : "Save changes") : (vi ? "Thêm máy" : "Add machine")}
             </button>
           </div>
         </form>

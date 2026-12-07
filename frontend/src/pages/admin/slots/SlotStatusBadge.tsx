@@ -1,3 +1,4 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 type SlotStatus =
   | 'AVAILABLE'
   | 'LOW_STOCK'
@@ -38,13 +39,15 @@ const statusConfig: Record<
 export default function SlotStatusBadge({
   status,
 }: SlotStatusBadgeProps) {
+  const [language] = useManagementLanguage()
+  const english: Record<SlotStatus,string> = {AVAILABLE:"Available",LOW_STOCK:"Low stock",EMPTY:"Empty",DISABLED:"Disabled",ERROR:"Fault"}
   const config = statusConfig[status] ?? statusConfig.ERROR
 
   return (
     <span
       className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap ${config.className}`}
     >
-      {config.label}
+      {language === "vi" ? config.label : english[status] ?? status}
     </span>
   )
 }
