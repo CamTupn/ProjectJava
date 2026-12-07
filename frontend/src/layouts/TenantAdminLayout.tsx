@@ -1,3 +1,6 @@
+import LanguageSwitcher from '../components/common/LanguageSwitcher'
+import { useManagementLanguage } from '../i18n/useManagementLanguage'
+import { navigationText } from '../i18n/navigation'
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import {
@@ -12,6 +15,7 @@ import AccountMenu from '../components/common/AccountMenu'
 import TenantAdminSidebar from '../components/tenant-admin/TenantAdminSidebar'
 
 export default function TenantAdminLayout() {
+  const [language] = useManagementLanguage()
   const { user } = useAuth()
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -48,7 +52,7 @@ export default function TenantAdminLayout() {
       {sidebarOpen && (
         <button
           type="button"
-          aria-label="Đóng menu"
+          aria-label={navigationText('Đóng menu', language)}
           onClick={() => setSidebarOpen(false)}
           className="fixed inset-0 z-40 bg-black/40 lg:hidden"
         />
@@ -66,7 +70,7 @@ export default function TenantAdminLayout() {
 
         <button
           type="button"
-          aria-label="Đóng menu"
+          aria-label={navigationText('Đóng menu', language)}
           onClick={() => setSidebarOpen(false)}
           className="absolute right-3 top-5 rounded-lg p-2 text-gray-600 hover:bg-gray-100 lg:hidden"
         >
@@ -81,7 +85,7 @@ export default function TenantAdminLayout() {
         <div className="flex h-14 items-center border-b border-[#DCE8FF] bg-white px-4 lg:hidden">
           <button
             type="button"
-            aria-label="Mở menu"
+            aria-label={navigationText('Mở menu', language)}
             aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(true)}
             className="rounded-lg p-2 text-[#4F5FE8] hover:bg-[#EEF0FF]"
@@ -103,7 +107,7 @@ export default function TenantAdminLayout() {
             </h1>
 
             <p className="hidden truncate text-sm text-[#95877C] sm:block">
-              Quản lý hoạt động thương hiệu {tenantName}
+              {navigationText('Quản lý hoạt động thương hiệu', language)} {tenantName}
             </p>
           </div>
 
@@ -118,7 +122,7 @@ export default function TenantAdminLayout() {
 
               <input
                 type="text"
-                placeholder="Tìm kiếm..."
+                placeholder={navigationText('Tìm kiếm...', language)}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[#95877C]"
               />
             </div>
@@ -126,7 +130,7 @@ export default function TenantAdminLayout() {
             {/* Notification */}
             <button
               type="button"
-              aria-label="Thông báo"
+              aria-label={navigationText('Thông báo', language)}
               className="relative text-[#64748B] hover:text-[#4F5FE8]"
             >
               <Bell size={22} />
@@ -136,7 +140,7 @@ export default function TenantAdminLayout() {
 
             {/* Account menu */}
             <div className="border-l border-[#E2E8F0] pl-3 sm:pl-5">
-              <AccountMenu />
+              <div className="flex items-center gap-2"><LanguageSwitcher /><AccountMenu /></div>
             </div>
 
           </div>

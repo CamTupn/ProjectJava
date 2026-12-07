@@ -1,3 +1,6 @@
+import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
+import ScopeFilters from '../../../components/filters/ScopeFilters'
+import { emptyScope, matchesScope } from '../../../components/filters/scopeTypes'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
@@ -46,7 +49,7 @@ function OrderList() {
   const location = useLocation()
   const showTenantColumn = location.pathname.startsWith('/admin/')
 
-  const [language, setLanguage] = useState<'vi' | 'en'>('vi')
+  const [language] = useManagementLanguage()
   const isVi = language === 'vi'
 
   const [orders, setOrders] = useState<OrderResponse[]>([])
@@ -56,7 +59,7 @@ function OrderList() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<OrderStatus | OrderStatusGroup | 'ALL'>('ALL')
-  const [machineId, setMachineId] = useState('')
+  const [scope, setScope] = useState(emptyScope)
   const [page, setPage] = useState(1)
   const [reload, setReload] = useState(0)
 
@@ -74,11 +77,7 @@ function OrderList() {
         if (controller.signal.aborted) return
 
         setOrders(data)
-        setMachineId((previous) =>
-          previous && !data.some((order) => String(order.machineId) === previous)
-            ? ''
-            : previous,
-        )
+        setScope(emptyScope)
         setError('')
       })
       .catch((err: unknown) => {
@@ -122,33 +121,6 @@ function OrderList() {
     return () => controller.abort()
   }, [selectedId])
 
-  const machineOptions = useMemo(() => {
-    const machines = new Map<
-      number,
-      {
-        id: number
-        code: string
-        location: string | null
-      }
-    >()
-
-    orders.forEach((order) => {
-      if (!machines.has(order.machineId)) {
-        machines.set(order.machineId, {
-          id: order.machineId,
-          code:
-            order.machineCode ?? `#${order.machineId}`,
-          location: order.locationName,
-        })
-      }
-    })
-
-    return Array.from(machines.values()).sort((a, b) =>
-      a.code.localeCompare(b.code),
-    )
-  }, [orders])
-
-
   const filteredOrders = useMemo(() => {
     const keyword = search.trim().toLowerCase()
 
@@ -158,12 +130,7 @@ function OrderList() {
 
     return orders
       .filter((order) => {
-        if (
-          machineId &&
-          order.machineId !== Number(machineId)
-        ) {
-          return false
-        }
+        if (!matchesScope(order, scope)) return false
 
         if (status !== 'ALL') {
           if (selectedGroup) {
@@ -195,7 +162,7 @@ function OrderList() {
         )
       })
       .sort((a, b) => b.id - a.id)
-  }, [orders, search, status, machineId])
+  }, [orders, search, status, scope])
 
   const totalPages = Math.max(
     1,
@@ -236,17 +203,18 @@ function OrderList() {
     setDetailError('')
   }
 
+  const scopedOrders = orders.filter(order => matchesScope(order, scope))
   const cards = [
     {
       label: isVi ? 'Tổng đơn trong danh sách' : 'Orders in list',
-      value: orders.length,
+      value: scopedOrders.length,
       icon: ShoppingCart,
       color: 'text-[#5865f2]',
       background: 'bg-indigo-50',
     },
     {
       label: isVi ? 'Chờ thanh toán' : 'Pending payment',
-      value: orders.filter(
+      value: scopedOrders.filter(
         (order) => order.status === 'PENDING_PAYMENT',
       ).length,
       icon: Clock,
@@ -255,7 +223,7 @@ function OrderList() {
     },
     {
       label: isVi ? 'Hoàn thành' : 'Dispensed',
-      value: orders.filter(
+      value: scopedOrders.filter(
         (order) => order.status === 'DISPENSED',
       ).length,
       icon: CheckCircle2,
@@ -264,7 +232,7 @@ function OrderList() {
     },
     {
       label: isVi ? 'Cần đối soát' : 'Requires review',
-      value: orders.filter(
+      value: scopedOrders.filter(
         (order) => order.status === 'REVIEW',
       ).length,
       icon: AlertTriangle,
@@ -288,15 +256,6 @@ function OrderList() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setLanguage(isVi ? 'en' : 'vi')
-            }
-            className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm"
-          >
-            {isVi ? 'EN' : 'VI'}
-          </button>
 
           <button
             type="button"
@@ -341,7 +300,8 @@ function OrderList() {
       </div>
 
       <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-3">
+        <ScopeFilters rows={orders} value={scope} showTenant={showTenantColumn} language={language} onChange={next => {setScope(next); setPage(1); closeDetail()}} />
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div className="relative">
             <Search
               size={18}
@@ -406,26 +366,7 @@ function OrderList() {
             </optgroup>
           </select>
 
-          <select
-            value={machineId}
-            onChange={(event) => {
-              setMachineId(event.target.value)
-              setPage(1)
-              closeDetail()
-            }}
-            aria-label={isVi ? 'Chọn máy' : 'Select machine'}
-            className="min-w-0 rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm"
-          >
-            <option value="">
-              {isVi ? 'Tất cả máy nước hoa' : 'All machines'}
-            </option>
-            {machineOptions.map((machine) => (
-              <option key={machine.id} value={String(machine.id)}>
-                {machine.code}
-                {machine.location ? ` — ${machine.location}` : ''}
-              </option>
-            ))}
-          </select>
+
         </div>
 
         {loading ? (

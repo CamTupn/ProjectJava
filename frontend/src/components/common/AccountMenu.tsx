@@ -1,3 +1,5 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
+import { navigationText } from '../../i18n/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -18,6 +20,7 @@ const ROLE_LABELS = {
 }
 
 export default function AccountMenu() {
+  const [language] = useManagementLanguage()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
@@ -84,7 +87,7 @@ export default function AccountMenu() {
     <div ref={menuRef} className="relative">
       <button
         type="button"
-        aria-label="Menu tài khoản"
+        aria-label={navigationText('Menu tài khoản', language)}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex items-center gap-3 rounded-xl p-1.5 transition hover:bg-violet-50"
@@ -137,7 +140,7 @@ export default function AccountMenu() {
 
               <div>
                 <p className="text-sm font-medium text-slate-800">
-                  Thông tin cá nhân
+                  {navigationText('Thông tin cá nhân', language)}
                 </p>
                 <p className="text-xs text-slate-400">
                   My Profile
@@ -154,7 +157,7 @@ export default function AccountMenu() {
 
               <div>
                 <p className="text-sm font-medium text-slate-800">
-                  Đổi mật khẩu
+                  {navigationText('Đổi mật khẩu', language)}
                 </p>
                 <p className="text-xs text-slate-400">
                   Change Password
@@ -173,7 +176,7 @@ export default function AccountMenu() {
 
               <div>
                 <p className="text-sm font-medium">
-                  Đăng xuất
+                  {navigationText('Đăng xuất', language)}
                 </p>
                 <p className="text-xs text-red-400">
                   Logout

@@ -1,3 +1,5 @@
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
+import { navigationText } from '../../i18n/navigation'
 import {
   NavLink,
   useNavigate,
@@ -19,6 +21,7 @@ import {
   LogOut,
   Store,
   Sparkles,
+  Wallet,
 } from 'lucide-react'
 
 const menuItems = [
@@ -59,6 +62,11 @@ const menuItems = [
     icon: ShoppingCart,
   },
   {
+    label: 'Thanh toán',
+    path: '/tenant-admin/payments',
+    icon: Wallet,
+  },
+  {
     label: 'Báo cáo & Thống kê',
     path: '/tenant-admin/reports',
     icon: ChartColumn,
@@ -73,6 +81,7 @@ const navClass = (active: boolean) =>
   }`
 
 export default function TenantAdminSidebar() {
+  const [language] = useManagementLanguage()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
 
@@ -116,7 +125,7 @@ export default function TenantAdminSidebar() {
             <Store size={15} className="text-fuchsia-300" />
 
             <p className="text-[10px] font-semibold uppercase tracking-widest text-violet-200/60">
-              Thương hiệu của bạn
+              {navigationText('Thương hiệu của bạn', language)}
             </p>
           </div>
 
@@ -137,7 +146,7 @@ export default function TenantAdminSidebar() {
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
 
             <span className="text-xs text-violet-200/80">
-              Không gian quản lý
+              {navigationText('Không gian quản lý', language)}
             </span>
           </div>
         </div>
@@ -150,7 +159,7 @@ export default function TenantAdminSidebar() {
           <Sparkles size={13} className="text-fuchsia-300" />
 
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-200/50">
-            Quản lý thương hiệu
+            {navigationText('Quản lý thương hiệu', language)}
           </p>
         </div>
 
@@ -183,7 +192,7 @@ export default function TenantAdminSidebar() {
                     />
 
                     <span className="flex-1">
-                      {item.label}
+                      {navigationText(item.label, language)}
                     </span>
 
                     {isActive && (
@@ -207,7 +216,7 @@ export default function TenantAdminSidebar() {
           }
         >
           <Settings size={19} />
-          <span>Cài đặt thương hiệu</span>
+          <span>{navigationText('Cài đặt thương hiệu', language)}</span>
         </NavLink>
 
         <button
@@ -216,7 +225,7 @@ export default function TenantAdminSidebar() {
           className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm text-violet-200/60 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
         >
           <LogOut size={19} />
-          <span>Đăng xuất</span>
+          <span>{navigationText('Đăng xuất', language)}</span>
         </button>
 
         <div className="mt-4 border-t border-white/10 pt-4 text-center">

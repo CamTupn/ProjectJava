@@ -1,3 +1,6 @@
+import LanguageSwitcher from '../common/LanguageSwitcher'
+import { useManagementLanguage } from '../../i18n/useManagementLanguage'
+import { navigationText } from '../../i18n/navigation'
 import {
   Bell,
   Search,
@@ -7,6 +10,7 @@ import {
 import AccountMenu from '../common/AccountMenu'
 
 export default function Header() {
+  const [language] = useManagementLanguage()
   return (
     <header className="sticky top-0 z-30 flex min-h-20 items-center justify-between gap-4 border-b border-slate-100 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-md sm:px-6 lg:px-8">
 
@@ -21,7 +25,7 @@ export default function Header() {
         </div>
 
         <h2 className="text-lg font-bold tracking-tight text-slate-800 sm:text-xl">
-          Quản trị hệ thống
+          {navigationText('Quản trị hệ thống', language)}
         </h2>
       </div>
 
@@ -34,8 +38,8 @@ export default function Header() {
 
           <input
             type="text"
-            placeholder="Tìm kiếm..."
-            aria-label="Tìm kiếm"
+            placeholder={navigationText('Tìm kiếm...', language)}
+            aria-label={navigationText('Tìm kiếm', language)}
             className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
           />
         </div>
@@ -43,7 +47,7 @@ export default function Header() {
         {/* Notification */}
         <button
           type="button"
-          aria-label="Thông báo"
+          aria-label={navigationText('Thông báo', language)}
           className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-100 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600"
         >
           <Bell size={20} />
@@ -53,7 +57,7 @@ export default function Header() {
 
         {/* Account menu */}
         <div className="border-l border-slate-100 pl-3 sm:pl-4">
-          <AccountMenu />
+          <div className="flex items-center gap-2"><LanguageSwitcher /><AccountMenu /></div>
         </div>
 
       </div>

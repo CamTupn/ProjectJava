@@ -1,3 +1,5 @@
+import { useManagementLanguage } from '../i18n/useManagementLanguage'
+import { navigationText } from '../i18n/navigation'
 import { useEffect, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { Outlet, useLocation } from 'react-router-dom'
@@ -6,6 +8,7 @@ import Sidebar from '../components/admin/Sidebar'
 import Header from '../components/admin/Header'
 
 export default function AdminLayout() {
+  const [language] = useManagementLanguage()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const location = useLocation()
 
@@ -37,7 +40,7 @@ export default function AdminLayout() {
       {sidebarOpen && (
         <button
           type="button"
-          aria-label="Đóng menu"
+          aria-label={navigationText('Đóng menu', language)}
           onClick={() => setSidebarOpen(false)}
           className="fixed inset-0 z-40 bg-black/40 lg:hidden"
         />
@@ -53,7 +56,7 @@ export default function AdminLayout() {
 
         <button
           type="button"
-          aria-label="Đóng menu"
+          aria-label={navigationText('Đóng menu', language)}
           onClick={() => setSidebarOpen(false)}
           className="absolute right-3 top-5 rounded-lg p-2 text-gray-600 hover:bg-gray-100 lg:hidden"
         >
@@ -67,7 +70,7 @@ export default function AdminLayout() {
         <div className="flex h-14 items-center border-b border-[#DCE8FF] bg-white px-4 lg:hidden">
           <button
             type="button"
-            aria-label="Mở menu"
+            aria-label={navigationText('Mở menu', language)}
             aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(true)}
             className="rounded-lg p-2 text-[#4F5FE8] hover:bg-[#EEF0FF]"
