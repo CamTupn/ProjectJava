@@ -66,7 +66,7 @@ class MonitoringIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MonitoringLockRepository monitoringLockRepository;
 
-    private long tenantId, otherTenantId, productId, machineId, slotId;
+    private long tenantId, otherTenantId, productId, machineId, slotId, actorId;
     private String identity;
 
     @BeforeEach
@@ -78,6 +78,10 @@ class MonitoringIntegrationTest {
                 "code", "MON" + suffix, "status", "ACTIVE");
         otherTenantId = insert("tenants", "name", "Other Monitoring IT " + suffix,
                 "code", "OTHER" + suffix, "status", "ACTIVE");
+        actorId = insert("users", "tenant_id", tenantId, "username", "mon" + suffix,
+                "email", "mon" + suffix + "@example.test", "password_hash", "not-a-login-hash",
+                "full_name", "Monitoring test", "status", "ACTIVE",
+                "created_at", LocalDateTime.now(ZoneOffset.UTC), "updated_at", LocalDateTime.now(ZoneOffset.UTC));
         productId = insert("products", "tenant_id", tenantId, "sku", "MON" + suffix,
                 "name", "Monitoring fragrance", "price", new BigDecimal("5000.00"),
                 "volume_per_spray_ml", new BigDecimal("0.12"), "status", "ACTIVE");
@@ -94,6 +98,7 @@ class MonitoringIntegrationTest {
     @AfterEach
     void cleanup() {
         SecurityContextHolder.clearContext();
+        if (tenantId != 0) jdbc.update("DELETE FROM audit_logs WHERE tenant_id=?", tenantId);
         if (tenantId != 0) jdbc.update("DELETE FROM alerts WHERE tenant_id=?", tenantId);
         if (slotId != 0) {
             jdbc.update("DELETE FROM inventory_transactions WHERE slot_id=?", slotId);
@@ -106,6 +111,7 @@ class MonitoringIntegrationTest {
         if (slotId != 0) jdbc.update("DELETE FROM machine_slots WHERE id=?", slotId);
         if (machineId != 0) jdbc.update("DELETE FROM machines WHERE id=?", machineId);
         if (productId != 0) jdbc.update("DELETE FROM products WHERE id=?", productId);
+        if (actorId != 0) jdbc.update("DELETE FROM users WHERE id=?", actorId);
         if (otherTenantId != 0) jdbc.update("DELETE FROM tenants WHERE id=?", otherTenantId);
         if (tenantId != 0) jdbc.update("DELETE FROM tenants WHERE id=?", tenantId);
     }
@@ -343,14 +349,16 @@ class MonitoringIntegrationTest {
 
     @Test
     void alertLifecyclePersistsAndRejectsInvalidTransition() {
+        authenticateInventoryStaff();
         prepareLowStock();
         Long alertId = jdbc.queryForObject("SELECT id FROM alerts WHERE tenant_id=? AND alert_type='LOW_STOCK'", Long.class, tenantId);
-        assertEquals(AlertStatus.ACKNOWLEDGED, alerts.acknowledge(alertId, tenantId, null).getStatus());
+        assertEquals(AlertStatus.ACKNOWLEDGED, alerts.acknowledge(alertId, tenantId, actorId).getStatus());
         assertEquals(1, alertCount("LOW_STOCK", "ACKNOWLEDGED"));
-        assertEquals(AlertStatus.RESOLVED, alerts.resolve(alertId, tenantId, null).getStatus());
+        assertEquals(AlertStatus.RESOLVED, alerts.resolve(alertId, tenantId, actorId).getStatus());
         assertEquals(1, alertCount("LOW_STOCK", "RESOLVED"));
-        var ex = assertThrows(ResponseStatusException.class, () -> alerts.acknowledge(alertId, tenantId, null));
+        var ex = assertThrows(ResponseStatusException.class, () -> alerts.acknowledge(alertId, tenantId, actorId));
         assertEquals(400, ex.getStatusCode().value());
+        assertEquals(2, count("SELECT COUNT(*) FROM audit_logs WHERE tenant_id=? AND entity_type='ALERT' AND entity_id=? AND user_id=?", tenantId, alertId, actorId));
     }
 
 
@@ -747,7 +755,7 @@ class MonitoringIntegrationTest {
     }
 
     private void authenticateInventoryStaff() {
-        var principal = new CurrentUserPrincipal(null, "monitoring-inventory", tenantId,
+        var principal = new CurrentUserPrincipal(actorId, "monitoring-inventory", tenantId,
                 "MON", Set.of("INVENTORY_STAFF"));
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 principal, null, List.of(new SimpleGrantedAuthority("ROLE_INVENTORY_STAFF"))));

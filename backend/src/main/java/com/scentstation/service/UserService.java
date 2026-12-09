@@ -5,6 +5,9 @@ import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.UpdateUserRequest;
 import com.scentstation.dto.response.UserResponse;
 import com.scentstation.entity.User;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
+import java.util.Objects;
 import com.scentstation.exception.ResourceConflictException;
 import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.mapper.UserMapper;
@@ -40,6 +43,7 @@ public class UserService {
         private final RoleRepository roleRepository;
         private final PasswordEncoder passwordEncoder;
         private final PasswordService passwordService;
+        private final AuditLogService auditLogService;
 
         public UserService(
                 UserRepository userRepository,
@@ -48,7 +52,8 @@ public class UserService {
                 TenantRepository tenantRepository,
                 RoleRepository roleRepository,
                 PasswordEncoder passwordEncoder,
-                PasswordService passwordService){
+                PasswordService passwordService,
+                AuditLogService auditLogService){
 
             this.userRepository = userRepository;
             this.userMapper = userMapper;
@@ -57,6 +62,7 @@ public class UserService {
             this.roleRepository = roleRepository;
             this.passwordEncoder = passwordEncoder;
             this.passwordService = passwordService;
+            this.auditLogService = auditLogService;
         }
 
         public void resetPassword(
@@ -120,11 +126,19 @@ public class UserService {
             );
         }
 
+        boolean fullNameChanged = !Objects.equals(user.getFullName(), request.getFullName().trim());
+        boolean emailChanged = !Objects.equals(user.getEmail(), email);
         user.setFullName(request.getFullName().trim());
         user.setEmail(email);
 
         User savedUser = userRepository.save(user);
 
+        if (fullNameChanged || emailChanged) {
+            auditLogService.record(AuditAction.UPDATE_USER, AuditAction.ENTITY_USER, user.getId(),
+                    user.getTenant() == null ? null : user.getTenant().getId(),
+                    currentUserService.getCurrentUser().userId(), null,
+                    Map.of("fullNameChanged", fullNameChanged, "emailChanged", emailChanged));
+        }
         return userMapper.toResponse(savedUser);
     }
 
@@ -185,6 +199,7 @@ public class UserService {
             }
 
             // 7. Update status
+            String previousStatus = user.getStatus();
             user.setStatus(normalizedStatus);
 
             // 8. Revoke existing access tokens
@@ -193,6 +208,8 @@ public class UserService {
 
             // 9. Persist changes
             User savedUser = userRepository.save(user);
+
+            auditLogService.recordUserStatusChanged(savedUser, previousStatus, normalizedStatus);
 
             return userMapper.toResponse(savedUser);
     }
@@ -409,16 +426,19 @@ public class UserService {
            user.setRoles(roles);
 
            // 11. Lưu tài khoản vào database
+           User savedUser;
            try {
 
-                   User savedUser = userRepository.saveAndFlush(user);
-
-                   return userMapper.toResponse(savedUser);
+                   savedUser = userRepository.saveAndFlush(user);
 
            } catch (DataIntegrityViolationException ex) {
 
                    throw new ResourceConflictException(
                                    "User could not be created due to a data constraint");
            }
+
+           auditLogService.recordUserCreated(savedUser);
+
+           return userMapper.toResponse(savedUser);
    }
 }

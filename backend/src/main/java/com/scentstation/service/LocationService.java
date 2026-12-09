@@ -15,6 +15,9 @@ import com.scentstation.repository.TenantRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import com.scentstation.entity.AuditAction;
 
 @Service
 @Transactional
@@ -23,11 +26,13 @@ public class LocationService {
     private final TenantRepository tenants;
     private final LocationMapper mapper;
     private final CurrentUserService currentUsers;
+    private final AuditLogService auditLogService;
 
     public LocationService(LocationRepository locations, TenantRepository tenants,
-                           LocationMapper mapper, CurrentUserService currentUsers) {
+                           LocationMapper mapper, CurrentUserService currentUsers, AuditLogService auditLogService) {
         this.locations = locations; this.tenants = tenants;
         this.mapper = mapper; this.currentUsers = currentUsers;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional(readOnly = true)
@@ -57,17 +62,24 @@ public class LocationService {
         location.setAddress(request.address().trim());
         location.setDescription(request.description());
         location.setStatus(request.status() == null ? "ACTIVE" : request.status());
-        return mapper.toResponse(locations.save(location));
+        var saved = locations.save(location);
+        auditLogService.record(AuditAction.CREATE_LOCATION, AuditAction.ENTITY_LOCATION, saved.getId(), tenantId, user.userId(), null, Map.of("status", saved.getStatus()));
+        return mapper.toResponse(saved);
     }
 
     public LocationResponse update(Long id, UpdateLocationRequest request) {
         CurrentUserPrincipal user = currentUsers.getCurrentUser();
         requireManageRole(user);
         Location location = findAccessible(id, user);
+        boolean changed = !Objects.equals(location.getName(), request.name().trim())
+                || !Objects.equals(location.getDescription(), request.description())
+                || !Objects.equals(location.getAddress(), request.address().trim());
         location.setName(request.name().trim());
         location.setAddress(request.address().trim());
         location.setDescription(request.description());
-        return mapper.toResponse(locations.save(location));
+        var saved = locations.save(location);
+        if (changed) auditLogService.record(AuditAction.UPDATE_LOCATION, AuditAction.ENTITY_LOCATION, id, saved.getTenantId(), user.userId(), null, Map.of("configurationChanged", true));
+        return mapper.toResponse(saved);
     }
 
     public void delete(Long id) {
@@ -77,8 +89,10 @@ public class LocationService {
         if (locations.countMachinesByLocationId(id) > 0) {
             throw new ResourceConflictException("Location cannot be deactivated while a Machine is assigned to it");
         }
+        String previousStatus = location.getStatus();
         location.setStatus("INACTIVE");
         locations.save(location);
+        if (!"INACTIVE".equals(previousStatus)) auditLogService.record(AuditAction.DEACTIVATE_LOCATION, AuditAction.ENTITY_LOCATION, id, location.getTenantId(), user.userId(), Map.of("status", previousStatus), Map.of("status", "INACTIVE"));
     }
 
     private Location findAccessible(Long id, CurrentUserPrincipal user) {

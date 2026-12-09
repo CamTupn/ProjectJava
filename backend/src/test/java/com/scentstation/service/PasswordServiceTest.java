@@ -7,6 +7,7 @@ import com.scentstation.dto.request.ResetPasswordRequest;
 import com.scentstation.entity.Role;
 import com.scentstation.entity.Tenant;
 import com.scentstation.entity.User;
+import com.scentstation.entity.AuditAction;
 import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.repository.UserRepository;
 
@@ -39,6 +40,9 @@ class PasswordServiceTest {
 
     @Mock
     private CurrentUserService currentUserService;
+
+    @Mock
+    private AuditLogService auditLogService;
 
     @InjectMocks
     private PasswordService passwordService;
@@ -258,6 +262,8 @@ class PasswordServiceTest {
 
         verify(userRepository)
                 .save(employeeA);
+        verify(auditLogService).record(AuditAction.CHANGE_PASSWORD, "USER", employeeA.getId(),
+                employeeA.getTenant().getId(), employeeA.getId(), null, null);
     }
 
     // Test 2: Clear forced password change flag
@@ -617,6 +623,8 @@ class PasswordServiceTest {
 
         verify(userRepository)
                 .save(brandAdmin);
+        verify(auditLogService).record(AuditAction.RESET_USER_PASSWORD, "USER", brandAdmin.getId(),
+                brandAdmin.getTenant().getId(), superAdmin.getId(), null, null);
     }
 
     // Test 15: Brand Admin resets own employee

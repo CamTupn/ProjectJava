@@ -113,6 +113,9 @@ class InventoryIntegrationTest {
     @AfterEach
     void cleanUp() {
         SecurityContextHolder.clearContext();
+        // Remove audit rows created by this test tenant before deleting its parent.
+        jdbc.update("DELETE FROM audit_logs WHERE tenant_id = ?", tenantId);
+
         jdbc.update("DELETE FROM inventory_transactions WHERE slot_id = ?", slotId);
         jdbc.update("DELETE FROM refills WHERE slot_id = ?", slotId);
         executionIds.forEach(id -> jdbc.update("DELETE FROM dispense_executions WHERE id = ?", id));

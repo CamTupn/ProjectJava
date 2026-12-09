@@ -6,6 +6,8 @@ import com.scentstation.dto.request.CreateMachineSlotRequest;
 import com.scentstation.dto.request.UpdateMachineSlotRequest;
 import com.scentstation.dto.response.MachineSlotListResponse;
 import com.scentstation.dto.response.MachineSlotResponse;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
 import com.scentstation.entity.InventoryTransaction;
 import com.scentstation.entity.Machine;
 import com.scentstation.entity.MachineSlot;
@@ -21,6 +23,7 @@ import com.scentstation.repository.ProductRepository;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 import java.util.Objects;
@@ -66,6 +69,7 @@ public class MachineSlotService {
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final MachineSlotMapper machineSlotMapper;
     private final CurrentUserService currentUserService;
+    private final AuditLogService auditLogService;
 
     public MachineSlotService(
             MachineRepository machineRepository,
@@ -73,7 +77,8 @@ public class MachineSlotService {
             MachineSlotRepository machineSlotRepository,
             InventoryTransactionRepository inventoryTransactionRepository,
             MachineSlotMapper machineSlotMapper,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            AuditLogService auditLogService
     ) {
         this.machineRepository = machineRepository;
         this.productRepository = productRepository;
@@ -81,6 +86,7 @@ public class MachineSlotService {
         this.inventoryTransactionRepository = inventoryTransactionRepository;
         this.machineSlotMapper = machineSlotMapper;
         this.currentUserService = currentUserService;
+        this.auditLogService = auditLogService;
     }
 
     public MachineSlotListResponse getSlotsByMachine(Long machineId) {
@@ -138,6 +144,7 @@ public class MachineSlotService {
 
         MachineSlot savedSlot = saveSlot(slot);
         recordInitialInventory(savedSlot, request.getCurrentVolumeMl(), current);
+        auditLogService.record(AuditAction.CREATE_MACHINE_SLOT, AuditAction.ENTITY_MACHINE_SLOT, savedSlot.getId(), machine.getTenantId(), current.userId(), null, Map.of("slotStatus", savedSlot.getStatus().name()));
         return machineSlotMapper.toResponse(savedSlot);
     }
 
@@ -169,6 +176,8 @@ public class MachineSlotService {
         Product newProduct = findProductForMachine(request.getProductId(), slot.getMachine());
         ensureProductChangeAllowed(slot, newProduct);
         ensureProductForInventory( newProduct, slot.getCurrentVolumeMl());
+        var before = configuration(slot);
+        var previousStatus = slot.getStatus();
         slot.setSlotNumber(request.getSlotNumber());
         slot.setProduct(newProduct);
         slot.setCapacityMl(request.getCapacityMl());
@@ -180,9 +189,13 @@ public class MachineSlotService {
             ));
         }
 
-        return machineSlotMapper.toResponse(
-                saveSlot(slot)
-        );
+        MachineSlot saved = saveSlot(slot);
+        if (!before.equals(configuration(saved)) || previousStatus != saved.getStatus()) {
+            auditLogService.record(AuditAction.UPDATE_MACHINE_SLOT, AuditAction.ENTITY_MACHINE_SLOT, id,
+                    slot.getMachine().getTenantId(), current.userId(), previousStatus == null ? null : Map.of("slotStatus", previousStatus.name()),
+                    Map.of("configurationChanged", !before.equals(configuration(saved)), "slotStatus", saved.getStatus().name()));
+        }
+        return machineSlotMapper.toResponse(saved);
     }
 
     public MachineSlotResponse updateSlotStatus(
@@ -212,6 +225,7 @@ public class MachineSlotService {
             );
         }
 
+        var previousStatus = slot.getStatus();
         slot.setStatus(status == MachineSlotStatus.ERROR
                 ? MachineSlotStatus.ERROR
                 : calculateStatus(
@@ -219,9 +233,11 @@ public class MachineSlotService {
                         slot.getLowStockThresholdMl()
                 ));
 
-        return machineSlotMapper.toResponse(
-                saveSlot(slot)
-        );
+        MachineSlot saved = saveSlot(slot);
+        if (previousStatus != saved.getStatus()) auditLogService.record(AuditAction.CHANGE_SLOT_STATUS,
+                AuditAction.ENTITY_MACHINE_SLOT, id, slot.getMachine().getTenantId(), current.userId(),
+                previousStatus == null ? null : Map.of("slotStatus", previousStatus.name()), Map.of("slotStatus", saved.getStatus().name()));
+        return machineSlotMapper.toResponse(saved);
     }
 
     public MachineSlotResponse disableSlot(Long id) {
@@ -238,10 +254,19 @@ public class MachineSlotService {
             );
         }
 
+        var previousStatus = slot.getStatus();
         slot.setStatus(MachineSlotStatus.DISABLED);
-        return machineSlotMapper.toResponse(
-                saveSlot(slot)
-        );
+        MachineSlot saved = saveSlot(slot);
+        if (previousStatus != saved.getStatus()) auditLogService.record(AuditAction.CHANGE_SLOT_STATUS,
+                AuditAction.ENTITY_MACHINE_SLOT, id, slot.getMachine().getTenantId(), current.userId(),
+                previousStatus == null ? null : Map.of("slotStatus", previousStatus.name()), Map.of("slotStatus", saved.getStatus().name()));
+        return machineSlotMapper.toResponse(saved);
+    }
+
+    private List<Object> configuration(MachineSlot slot) {
+        return Arrays.asList(slot.getSlotNumber(), slot.getProduct() == null ? null : slot.getProduct().getId(),
+                slot.getCapacityMl() == null ? null : slot.getCapacityMl().stripTrailingZeros(),
+                slot.getLowStockThresholdMl() == null ? null : slot.getLowStockThresholdMl().stripTrailingZeros());
     }
 
     private MachineSlot saveSlot(MachineSlot slot) {

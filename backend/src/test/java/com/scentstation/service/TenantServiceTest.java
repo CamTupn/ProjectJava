@@ -44,6 +44,9 @@ class TenantServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private AuditLogService auditLogService;
+
     @InjectMocks
     private TenantService tenantService;
 
@@ -121,7 +124,7 @@ class TenantServiceTest {
 
         when(tenantRepository.saveAndFlush(any(Tenant.class)))
                 .thenAnswer(invocation ->
-                        invocation.getArgument(0));
+                        { Tenant saved = invocation.getArgument(0); saved.setId(10L); return saved; });
 
         tenantService.createTenant(request);
 
@@ -146,6 +149,7 @@ class TenantServiceTest {
         );
 
         verify(tenantMapper).toResponse(savedTenant);
+        verify(auditLogService).record(com.scentstation.entity.AuditAction.CREATE_TENANT, "TENANT", 10L, 10L, 1L, null, java.util.Map.of("status", "ACTIVE"));
     }
 
     @Test
@@ -160,7 +164,7 @@ class TenantServiceTest {
 
         when(tenantRepository.saveAndFlush(any(Tenant.class)))
                 .thenAnswer(invocation ->
-                        invocation.getArgument(0));
+                        { Tenant saved = invocation.getArgument(0); saved.setId(10L); return saved; });
 
         tenantService.createTenant(request);
 
@@ -389,6 +393,7 @@ class TenantServiceTest {
         assertEquals("BRAND-UPDATED", tenant.getCode());
 
         verify(tenantRepository).save(tenant);
+        verify(auditLogService).record(com.scentstation.entity.AuditAction.UPDATE_TENANT, "TENANT", 2L, 2L, 1L, null, java.util.Map.of("configurationChanged", true));
     }
 
     @Test

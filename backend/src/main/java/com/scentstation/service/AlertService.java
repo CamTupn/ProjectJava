@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -34,6 +35,7 @@ public class AlertService {
     private final AlertRepository alertRepository;
     private final MonitoringMapper mapper;
     private final MonitoringLockRepository lockRepository;
+    private final AuditLogService auditLogService;
 
     @Transactional
     public Alert createIfAbsent(
@@ -259,14 +261,17 @@ public class AlertService {
             );
         }
 
+        AlertStatus previous = alert.getStatus();
         alert.setStatus(AlertStatus.ACKNOWLEDGED);
         alert.setAcknowledgedAt(
                 LocalDateTime.now(ZoneOffset.UTC)
         );
 
-        return mapper.toAlertResponse(
-                alertRepository.save(alert)
-        );
+        Alert saved = alertRepository.save(alert);
+        auditLogService.record(AuditAction.ACKNOWLEDGE_ALERT, AuditAction.ENTITY_ALERT,
+                alertId, tenantId, userId, Map.of("alertStatus", previous.name()),
+                Map.of("alertStatus", saved.getStatus().name()));
+        return mapper.toAlertResponse(saved);
     }
 
     @Transactional
@@ -284,14 +289,17 @@ public class AlertService {
             );
         }
 
+        AlertStatus previous = alert.getStatus();
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setResolvedAt(
                 LocalDateTime.now(ZoneOffset.UTC)
         );
 
-        return mapper.toAlertResponse(
-                alertRepository.save(alert)
-        );
+        Alert saved = alertRepository.save(alert);
+        auditLogService.record(AuditAction.RESOLVE_ALERT, AuditAction.ENTITY_ALERT,
+                alertId, tenantId, userId, Map.of("alertStatus", previous.name()),
+                Map.of("alertStatus", saved.getStatus().name()));
+        return mapper.toAlertResponse(saved);
     }
 
     @Transactional
@@ -309,14 +317,17 @@ public class AlertService {
             );
         }
 
+        AlertStatus previous = alert.getStatus();
         alert.setStatus(AlertStatus.DISMISSED);
         alert.setResolvedAt(
                 LocalDateTime.now(ZoneOffset.UTC)
         );
 
-        return mapper.toAlertResponse(
-                alertRepository.save(alert)
-        );
+        Alert saved = alertRepository.save(alert);
+        auditLogService.record(AuditAction.DISMISS_ALERT, AuditAction.ENTITY_ALERT,
+                alertId, tenantId, userId, Map.of("alertStatus", previous.name()),
+                Map.of("alertStatus", saved.getStatus().name()));
+        return mapper.toAlertResponse(saved);
     }
 
     private Alert getAlertForTenant(

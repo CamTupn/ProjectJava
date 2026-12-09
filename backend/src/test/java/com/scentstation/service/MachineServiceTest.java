@@ -4,6 +4,8 @@ import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.CreateMachineRequest;
 import com.scentstation.dto.response.MachineResponse;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
 import com.scentstation.entity.Location;
 import com.scentstation.entity.Machine;
 import com.scentstation.entity.Tenant;
@@ -48,6 +50,8 @@ class MachineServiceTest {
     private Tenant activeTenant1;
     private Location locationTenant1;
 
+    @Mock private AuditLogService auditLogService;
+
     @BeforeEach
     void setUp() {
         machineService = new MachineService(
@@ -55,7 +59,7 @@ class MachineServiceTest {
                 locationRepository,
                 tenantRepository,
                 new MachineMapper(),
-                currentUserService
+                currentUserService, auditLogService
         );
 
         brandAdminTenant1 = new CurrentUserPrincipal(1L, "brandadmin", 1L, "SCENT-DEMO", Set.of("BRAND_ADMIN"));
@@ -97,6 +101,7 @@ class MachineServiceTest {
 
         MachineResponse res = machineService.create(req);
 
+        verify(auditLogService).record(AuditAction.CREATE_MACHINE, AuditAction.ENTITY_MACHINE, 99L, 1L, 1L, null, Map.of("operationalStatus", "ACTIVE", "connectionStatus", "OFFLINE"));
         assertEquals(99L, res.id());
         assertEquals(1L, res.tenantId());
         assertEquals("OFFLINE", res.connectionStatus());
@@ -149,6 +154,7 @@ class MachineServiceTest {
 
         MachineResponse res = machineService.updateOperationalStatus(1L, "MAINTENANCE");
 
+        verify(auditLogService).record(AuditAction.CHANGE_MACHINE_STATUS, AuditAction.ENTITY_MACHINE, 1L, 1L, 1L, Map.of("operationalStatus", "ACTIVE"), Map.of("operationalStatus", "MAINTENANCE"));
         assertEquals("MAINTENANCE", res.operationalStatus());
         assertEquals("ONLINE", res.connectionStatus());
     }

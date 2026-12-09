@@ -2,6 +2,7 @@ package com.scentstation.service;
 
 import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.common.security.CurrentUserService;
+import com.scentstation.contract.InventoryChanged;
 import com.scentstation.contract.InventoryChanged.ChangeType;
 import com.scentstation.dto.request.CreateRefillRequest;
 import com.scentstation.dto.response.RefillResponse;
@@ -44,6 +45,7 @@ public class RefillService {
     private final InventoryMapper inventoryMapper;
     private final CurrentUserService currentUserService;
     private final OrderRepository orderRepository;
+    private final AuditLogService auditLogService;
 
     public RefillService(
             InventoryLockRepository inventoryLockRepository,
@@ -51,7 +53,8 @@ public class RefillService {
             InventoryService inventoryService,
             InventoryMapper inventoryMapper,
             CurrentUserService currentUserService,
-            OrderRepository orderRepository
+            OrderRepository orderRepository,
+            AuditLogService auditLogService
     ) {
         this.inventoryLockRepository = inventoryLockRepository;
         this.refillRepository = refillRepository;
@@ -59,6 +62,7 @@ public class RefillService {
         this.inventoryMapper = inventoryMapper;
         this.currentUserService = currentUserService;
         this.orderRepository = orderRepository;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -126,7 +130,7 @@ public class RefillService {
         refill.setNotes(notes);
         Refill saved = refillRepository.saveAndFlush(refill);
 
-        inventoryService.applyChange(
+        InventoryChanged changed = inventoryService.applyChange(
                 slot,
                 volume,
                 ChangeType.REFILL,
@@ -135,6 +139,16 @@ public class RefillService {
                 null,
                 saved.getId(),
                 notes
+        );
+
+        auditLogService.recordSlotRefilled(
+                changed.tenantId(),
+                changed.machineId(),
+                changed.slotId(),
+                changed.refillId(),
+                changed.previousVolumeMl(),
+                changed.currentVolumeMl(),
+                changed.volumeChangeMl()
         );
 
         return inventoryMapper.toCreatedRefillResponse(saved);
