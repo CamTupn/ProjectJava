@@ -1,3 +1,4 @@
+import WorkflowPanel from '../../../components/workflow/WorkflowPanel'
 import {
   X,
   Building2,
@@ -199,6 +200,7 @@ export default function OrderDetail({
               )
             })}
           </div>
+          <WorkflowPanel key={order.id} orderId={order.id} source="orders" language={language}/>
         </div>
 
         <div className="flex justify-end border-t border-gray-100 p-4">

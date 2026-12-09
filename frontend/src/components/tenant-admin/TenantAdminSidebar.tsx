@@ -22,6 +22,7 @@ import {
   Store,
   Sparkles,
   Wallet,
+  Droplets,
 } from 'lucide-react'
 
 const menuItems = [
@@ -66,6 +67,7 @@ const menuItems = [
     path: '/tenant-admin/payments',
     icon: Wallet,
   },
+  { label: 'Lệnh xịt', path: '/tenant-admin/dispenses', icon: Droplets },
   {
     label: 'Báo cáo & Thống kê',
     path: '/tenant-admin/reports',

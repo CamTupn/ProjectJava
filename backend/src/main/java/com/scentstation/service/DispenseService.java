@@ -201,6 +201,12 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
         return command;
     }
 
+    public LocalDateTime getAcknowledgedAt(Long id) {
+        DispenseCommand command = getCommand(id);
+        return commandRepository.findFirstAckTime(command.getMachine().getId(),
+                "Command acknowledged: " + command.getCommandToken());
+    }
+
     public DispenseExecution getExecution(Long commandId) {
         getCommand(commandId);
 

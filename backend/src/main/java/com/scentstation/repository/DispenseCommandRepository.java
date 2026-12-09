@@ -18,6 +18,18 @@ import java.util.Optional;
 public interface DispenseCommandRepository
         extends JpaRepository<DispenseCommand, Long> {
 
+    @Override
+    @EntityGraph(attributePaths = {"order", "machine", "slot"})
+    Optional<DispenseCommand> findById(Long id);
+
+    @Query("""
+            SELECT MIN(e.occurredAt) FROM DeviceEvent e
+            WHERE e.machine.id = :machineId AND e.eventType = 'ACK'
+              AND e.message = :message
+            """)
+    java.time.LocalDateTime findFirstAckTime(@Param("machineId") Long machineId,
+                                            @Param("message") String message);
+
     Optional<DispenseCommand> findByCommandToken(
             String commandToken
     );

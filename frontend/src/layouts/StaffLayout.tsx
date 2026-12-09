@@ -20,6 +20,7 @@ import {
   X,
   Wind,
   Wallet,
+  Droplets,
 } from 'lucide-react'
 
 import { useAuth } from '../auth/useAuth'
@@ -50,6 +51,7 @@ const staffConfigs = {
         path: '/operations/payments',
         icon: Wallet,
       },
+      { label: 'Lệnh xịt', path: '/operations/dispenses', icon: Droplets },
     ],
   },
   TECHNICIAN: {
@@ -66,6 +68,7 @@ const staffConfigs = {
         path: '/technician/machines',
         icon: Cpu,
       },
+      { label: 'Lệnh xịt', path: '/technician/dispenses', icon: Droplets },
       {
         label: 'Bảo trì',
         path: '/technician/maintenance',

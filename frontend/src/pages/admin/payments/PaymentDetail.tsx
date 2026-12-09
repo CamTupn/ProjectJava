@@ -1,3 +1,4 @@
+import WorkflowPanel from '../../../components/workflow/WorkflowPanel'
 import { X } from 'lucide-react'
 import type { PaymentResponse } from '../../../types/paymentApiTypes'
 import type { OrderResponse } from '../../../types/orderApiTypes'
@@ -48,6 +49,7 @@ export default function PaymentDetail({ payment, order, language, onClose }: Pro
           <div className="grid gap-3 sm:grid-cols-2">
             {fields.map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-gray-100 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 break-all text-sm font-medium">{value ?? '—'}</p></div>)}
           </div>
+          <WorkflowPanel key={payment.orderId} orderId={payment.orderId} source="payments" language={language}/>
           <p className="text-sm text-gray-500">{vi ? 'Thanh toán thành công không đồng nghĩa với xịt nước hoa thành công.' : 'Successful payment does not imply successful dispensing.'}</p>
         </div>
         <footer className="flex justify-end border-t p-4"><button type="button" onClick={onClose} className="rounded-xl bg-indigo-600 px-5 py-2 text-white">{vi ? 'Đóng' : 'Close'}</button></footer>

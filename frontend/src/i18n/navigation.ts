@@ -9,6 +9,7 @@ const dictionary: Record<string, string> = {
   "Khe máy": "Machine slots",
   "Đơn hàng": "Orders",
   "Thanh toán": "Payments",
+  "Lệnh xịt": "Dispense commands",
   "Báo cáo & Thống kê": "Reports & analytics",
   "Vai trò quản trị": "Administrator role",
   "Quản lý hệ thống": "System management",

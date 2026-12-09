@@ -2,7 +2,7 @@ import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import ScopeFilters from '../../../components/filters/ScopeFilters'
 import { emptyScope, matchesScope } from '../../../components/filters/scopeTypes'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   Search,
   RefreshCw,
@@ -37,10 +37,11 @@ const PAGE_SIZE = 10
 
 export default function OrdersPage() {
   const { user } = useAuth()
+  const { search: routeSearch } = useLocation()
 
   return (
     <OrderList
-      key={`${user?.id ?? ''}-${user?.tenantId ?? ''}`}
+      key={`${routeSearch}-${user?.id ?? ''}-${user?.tenantId ?? ''}`}
     />
   )
 }
@@ -56,7 +57,12 @@ function OrderList() {
   const [selectedOrder, setSelectedOrder] =
     useState<OrderResponse | null>(null)
 
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [params, setParams] = useSearchParams()
+  const initialId = Number(params.get('detail'))
+  const [selectedId, setSelectedId] = useState<number | null>(() => Number.isSafeInteger(initialId) && initialId > 0 ? initialId : null)
+  function clearDetailParam() {
+    if (params.has('detail')) { const next = new URLSearchParams(params); next.delete('detail'); setParams(next, {replace:true}) }
+  }
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<OrderStatus | OrderStatusGroup | 'ALL'>('ALL')
   const [scope, setScope] = useState(emptyScope)
@@ -64,7 +70,7 @@ function OrderList() {
   const [reload, setReload] = useState(0)
 
   const [loading, setLoading] = useState(true)
-  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(selectedId !== null)
   const [error, setError] = useState('')
   const [detailError, setDetailError] = useState('')
 
@@ -198,6 +204,7 @@ function OrderList() {
 
   function closeDetail() {
     setSelectedId(null)
+    clearDetailParam()
     setSelectedOrder(null)
     setDetailLoading(false)
     setDetailError('')

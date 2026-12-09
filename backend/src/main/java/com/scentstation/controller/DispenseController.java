@@ -34,7 +34,7 @@ public class DispenseController {
 
     @GetMapping("/{id}")
     public ResponseEntity<DispenseCommandResponse> get(@PathVariable Long id) {
-        return ResponseEntity.ok(DispenseCommandResponse.from(dispenseService.getCommand(id)));
+        return ResponseEntity.ok(DispenseCommandResponse.from(dispenseService.getCommand(id), dispenseService.getAcknowledgedAt(id)));
     }
 
     @GetMapping("/{id}/execution")
