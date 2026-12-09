@@ -5,6 +5,8 @@ import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.CreateMachineRequest;
 import com.scentstation.dto.request.UpdateMachineRequest;
 import com.scentstation.dto.response.MachineResponse;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
 import com.scentstation.entity.Location;
 import com.scentstation.entity.Machine;
 import com.scentstation.entity.Tenant;
@@ -20,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.Arrays;
 import java.util.Set;
 
 @Service
@@ -34,18 +38,20 @@ public class MachineService {
     private final TenantRepository tenantRepository;
     private final MachineMapper machineMapper;
     private final CurrentUserService currentUserService;
+    private final AuditLogService auditLogService;
 
     public MachineService(
             MachineRepository machineRepository,
             LocationRepository locationRepository,
             TenantRepository tenantRepository,
             MachineMapper machineMapper,
-            CurrentUserService currentUserService) {
+            CurrentUserService currentUserService, AuditLogService auditLogService) {
         this.machineRepository = machineRepository;
         this.locationRepository = locationRepository;
         this.tenantRepository = tenantRepository;
         this.machineMapper = machineMapper;
         this.currentUserService = currentUserService;
+        this.auditLogService = auditLogService;
     }
 
     // 1. Lấy danh sách Machine (có lọc theo connectionStatus, operationalStatus, locationId)
@@ -128,6 +134,7 @@ public class MachineService {
 
         try {
             Machine saved = machineRepository.saveAndFlush(machine);
+            auditLogService.record(AuditAction.CREATE_MACHINE, AuditAction.ENTITY_MACHINE, saved.getId(), tenantId, current.userId(), null, Map.of("operationalStatus", operationalStatus, "connectionStatus", connectionStatus));
             return machineMapper.toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             throw new ResourceConflictException("Machine data conflicts with an existing record or database constraint");
@@ -141,6 +148,7 @@ public class MachineService {
 
         Machine machine = findAccessibleMachine(id, current);
 
+        var before = configuration(machine);
         if (request.machineCode() != null) {
             String newCode = request.machineCode().trim();
             if (newCode.isEmpty()) {
@@ -185,6 +193,7 @@ public class MachineService {
 
         try {
             Machine saved = machineRepository.saveAndFlush(machine);
+            if (!before.equals(configuration(saved))) auditLogService.record(AuditAction.UPDATE_MACHINE, AuditAction.ENTITY_MACHINE, id, machine.getTenantId(), current.userId(), null, Map.of("configurationChanged", true));
             return machineMapper.toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             throw new ResourceConflictException("Machine data conflicts with an existing record or database constraint");
@@ -197,8 +206,10 @@ public class MachineService {
         requireAdminManageRole(current);
 
         Machine machine = findAccessibleMachine(id, current);
+        String previous = machine.getOperationalStatus();
         machine.setOperationalStatus("DISABLED");
         machineRepository.save(machine);
+        auditStatus(AuditAction.DEACTIVATE_MACHINE, machine, current, "operationalStatus", previous, "DISABLED");
     }
 
     // 6. Cập nhật Operational Status độc lập (ACTIVE, MAINTENANCE, DISABLED, ERROR)
@@ -222,8 +233,10 @@ public class MachineService {
                     "Only administrators can change the status of disabled machines");
         }
         
+        String previous = machine.getOperationalStatus();
         machine.setOperationalStatus(normalizedStatus);
         Machine saved = machineRepository.save(machine);
+        auditStatus(AuditAction.CHANGE_MACHINE_STATUS, machine, current, "operationalStatus", previous, normalizedStatus);
         return machineMapper.toResponse(saved);
     }
 
@@ -239,10 +252,22 @@ public class MachineService {
             throw new AccessDeniedException(
                 "ONLINE status must be confirmed by the device");
         }
+        String previous = machine.getConnectionStatus();
         machine.setConnectionStatus(normalizedStatus);
 
         Machine saved = machineRepository.save(machine);
+        auditStatus(AuditAction.CHANGE_MACHINE_CONNECTION_STATUS, machine, current, "connectionStatus", previous, normalizedStatus);
         return machineMapper.toResponse(saved);
+    }
+
+    private List<Object> configuration(Machine machine) {
+        return Arrays.asList(machine.getMachineCode(), machine.getSerialNumber(), machine.getDeviceIdentity(),
+                machine.getLocation() == null ? null : machine.getLocation().getId(), machine.getFirmwareVersion());
+    }
+
+    private void auditStatus(AuditAction action, Machine machine, CurrentUserPrincipal current, String key, String before, String after) {
+        if (!Objects.equals(before, after)) auditLogService.record(action, AuditAction.ENTITY_MACHINE,
+                machine.getId(), machine.getTenantId(), current.userId(), before == null ? null : Map.of(key, before), Map.of(key, after));
     }
 
     // --- Helper methods for RBAC & Tenant Isolation ---

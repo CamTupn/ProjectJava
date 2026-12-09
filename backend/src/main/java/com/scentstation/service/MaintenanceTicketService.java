@@ -31,6 +31,7 @@ public class MaintenanceTicketService {
     private final AlertRepository alerts;
     private final UserRepository users;
     private final CurrentUserService current;
+    private final AuditLogService auditLogService;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> SORT_FIELDS = Set.of("id", "openedAt", "createdAt", "updatedAt", "priority", "status", "machineId", "assignedToUserId", "startedAt", "resolvedAt", "title");
 
@@ -79,7 +80,30 @@ public class MaintenanceTicketService {
         l.setTicketId(t.getId()); l.setPerformedByUserId(p.userId()); l.setAction(action); l.setCreatedAt(now());
         try { l.setDescription(JSON.writeValueAsString(content)); }
         catch (JsonProcessingException ex) { throw new IllegalStateException("Cannot encode maintenance log",ex); }
-        return logs.save(l);
+        MaintenanceLog saved = logs.save(l);
+        AuditAction auditAction = switch (action) {
+            case "CREATE" -> AuditAction.CREATE_MAINTENANCE_TICKET;
+            case "ASSIGN" -> AuditAction.ASSIGN_MAINTENANCE_TICKET;
+            case "START" -> AuditAction.START_MAINTENANCE;
+            case "WORK_LOG" -> AuditAction.ADD_MAINTENANCE_LOG;
+            case "RESOLVE" -> AuditAction.RESOLVE_MAINTENANCE;
+            case "CLOSE" -> AuditAction.CLOSE_MAINTENANCE_TICKET;
+            case "CANCEL" -> AuditAction.CANCEL_MAINTENANCE_TICKET;
+            default -> throw new IllegalArgumentException("Unsupported maintenance audit action");
+        };
+        Map<String,Object> before = new LinkedHashMap<>();
+        Map<String,Object> after = new LinkedHashMap<>();
+        if (!"ASSIGN".equals(action) && content.get("fromStatus") != null)
+            before.put("maintenanceStatus", content.get("fromStatus"));
+        after.put("maintenanceStatus", t.getStatus().name());
+        if ("ASSIGN".equals(action)) {
+            if (content.get("previousTechnicianId") != null)
+                before.put("technicianId", content.get("previousTechnicianId"));
+            after.put("technicianId", t.getAssignedToUserId());
+        }
+        auditLogService.record(auditAction, AuditAction.ENTITY_MAINTENANCE_TICKET,
+                t.getId(), t.getTenantId(), p.userId(), before, after);
+        return saved;
     }
     private Map<String,Object> transition(MaintenanceTicket t, MaintenanceTicketStatus target) {
         Map<String,Object> data = new LinkedHashMap<>();

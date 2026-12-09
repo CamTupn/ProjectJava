@@ -16,6 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import com.scentstation.entity.AuditAction;
 
 @Service
 @Transactional
@@ -24,11 +27,13 @@ public class ProductService {
     private final TenantRepository tenants;
     private final ProductMapper mapper;
     private final CurrentUserService currentUsers;
+    private final AuditLogService auditLogService;
 
     public ProductService(ProductRepository products, TenantRepository tenants,
-                          ProductMapper mapper, CurrentUserService currentUsers) {
+                          ProductMapper mapper, CurrentUserService currentUsers, AuditLogService auditLogService) {
         this.products = products; this.tenants = tenants;
         this.mapper = mapper; this.currentUsers = currentUsers;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional(readOnly = true)
@@ -66,7 +71,9 @@ public class ProductService {
         product.setVolumePerSprayMl(request.volumePerSprayMl());
         product.setStatus(request.status() == null ? "ACTIVE" : request.status());
         try {
-            return mapper.toResponse(products.save(product));
+            var saved = products.save(product);
+        auditLogService.record(AuditAction.CREATE_PRODUCT, AuditAction.ENTITY_PRODUCT, saved.getId(), tenantId, user.userId(), null, Map.of("status", saved.getStatus()));
+        return mapper.toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             throw new ResourceConflictException("SKU already exists in this tenant: " + sku);
         }
@@ -76,13 +83,21 @@ public class ProductService {
         CurrentUserPrincipal user = currentUsers.getCurrentUser();
         requireManageRole(user);
         Product product = findAccessible(id, user);
+        boolean changed = !Objects.equals(product.getName(), request.name().trim())
+                || !Objects.equals(product.getDescription(), request.description())
+                || !Objects.equals(product.getFragranceNotes(), request.fragranceNotes())
+                || !Objects.equals(product.getImageUrl(), request.imageUrl())
+                || (product.getPrice() == null || product.getPrice().compareTo(request.price()) != 0)
+                || (product.getVolumePerSprayMl() == null || product.getVolumePerSprayMl().compareTo(request.volumePerSprayMl()) != 0);
         product.setName(request.name().trim());
         product.setDescription(request.description());
         product.setFragranceNotes(request.fragranceNotes());
         product.setImageUrl(request.imageUrl());
         product.setPrice(request.price());
         product.setVolumePerSprayMl(request.volumePerSprayMl());
-        return mapper.toResponse(products.save(product));
+        var saved = products.save(product);
+        if (changed) auditLogService.record(AuditAction.UPDATE_PRODUCT, AuditAction.ENTITY_PRODUCT, id, saved.getTenantId(), user.userId(), null, Map.of("configurationChanged", true));
+        return mapper.toResponse(saved);
     }
 
     public void delete(Long id) {
@@ -92,8 +107,10 @@ public class ProductService {
         if (products.countMachineSlotsByProductId(id) > 0)
             throw new ResourceConflictException("Product cannot be deactivated while assigned to a Machine Slot");
         // Orders retain their product snapshot and foreign-key reference; soft-delete keeps history intact.
+        String previousStatus = product.getStatus();
         product.setStatus("INACTIVE");
         products.save(product);
+        if (!"INACTIVE".equals(previousStatus)) auditLogService.record(AuditAction.DEACTIVATE_PRODUCT, AuditAction.ENTITY_PRODUCT, id, product.getTenantId(), user.userId(), Map.of("status", previousStatus), Map.of("status", "INACTIVE"));
     }
 
     private Product findAccessible(Long id, CurrentUserPrincipal user) {

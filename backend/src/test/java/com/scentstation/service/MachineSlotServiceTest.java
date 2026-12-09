@@ -4,6 +4,8 @@ import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.CreateMachineSlotRequest;
 import com.scentstation.dto.request.UpdateMachineSlotRequest;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
 import com.scentstation.entity.InventoryTransaction;
 import com.scentstation.entity.Machine;
 import com.scentstation.entity.MachineSlot;
@@ -59,6 +61,8 @@ class MachineSlotServiceTest {
     private Tenant tenant;
     private Machine machine;
 
+    @Mock private AuditLogService auditLogService;
+
     @BeforeEach
     void setUp() {
         service = new MachineSlotService(
@@ -67,7 +71,7 @@ class MachineSlotServiceTest {
                 machineSlotRepository,
                 inventoryTransactionRepository,
                 new MachineSlotMapper(),
-                currentUserService
+                currentUserService, auditLogService
         );
 
         tenant = new Tenant();
@@ -305,6 +309,7 @@ class MachineSlotServiceTest {
 
         var response = service.updateSlotStatus(40L, "AVAILABLE");
 
+        verify(auditLogService).record(AuditAction.CHANGE_SLOT_STATUS, AuditAction.ENTITY_MACHINE_SLOT, 40L, 10L, 1L, Map.of("slotStatus", "ERROR"), Map.of("slotStatus", "AVAILABLE"));
         assertEquals(MachineSlotStatus.AVAILABLE, response.status());
     }
 

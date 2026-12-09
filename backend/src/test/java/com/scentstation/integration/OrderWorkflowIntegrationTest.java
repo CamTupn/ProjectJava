@@ -159,6 +159,9 @@ class OrderWorkflowIntegrationTest {
             return;
         }
 
+        // Remove audit rows created by this test tenant before deleting its parent.
+        jdbc.update("DELETE FROM audit_logs WHERE tenant_id = ?", tenantId);
+
         jdbc.update(
                 "DELETE FROM inventory_transactions WHERE slot_id = ?",
                 slotId

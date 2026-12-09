@@ -62,6 +62,7 @@ class MaintenanceIntegrationTest {
     @AfterEach void cleanup() {
         SecurityContextHolder.clearContext();
         if(tenant==0) return;
+        jdbc.update("DELETE FROM audit_logs WHERE tenant_id IN (?,?)",tenant,other);
         jdbc.update("DELETE l FROM maintenance_logs l JOIN maintenance_tickets t ON t.id=l.ticket_id WHERE t.tenant_id IN (?,?)",tenant,other);
         jdbc.update("DELETE FROM maintenance_tickets WHERE tenant_id IN (?,?)",tenant,other);
         jdbc.update("DELETE FROM alerts WHERE tenant_id IN (?,?)",tenant,other);
@@ -83,6 +84,7 @@ class MaintenanceIntegrationTest {
         manager(); assertEquals(CLOSED,service.close(id,new CloseMaintenanceRequest("Verified")).status());
         var history=service.history(id,Pageable.unpaged()).getContent(); assertEquals(List.of("CREATE","ASSIGN","ASSIGN","START","WORK_LOG","WORK_LOG","RESOLVE","CLOSE"),history.stream().map(l->l.action()).toList());
         assertEquals(tech,history.get(3).performedByUserId()); assertEquals(manager,history.get(7).performedByUserId());
+        assertEquals(8L,jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE tenant_id=? AND entity_type='MAINTENANCE_TICKET' AND entity_id=?",Long.class,tenant,id));
         assertEquals("OPEN",jdbc.queryForObject("SELECT status FROM alerts WHERE id=?",String.class,alert));
         assertEquals("OFFLINE",jdbc.queryForObject("SELECT connection_status FROM machines WHERE id=?",String.class,machine));
         login(foreignTech,other,"TECHNICIAN"); assertThrows(ResourceNotFoundException.class,()->service.detail(id)); assertEquals(0,service.list(null,null,null,null,null,null,Pageable.unpaged()).getTotalElements());
@@ -120,6 +122,7 @@ class MaintenanceIntegrationTest {
         long id=assigned(); tech();
         new TransactionTemplate(tx).executeWithoutResult(s->{ service.start(id); s.setRollbackOnly(); });
         assertEquals(OPEN,service.detail(id).status()); assertEquals(2,service.history(id,Pageable.unpaged()).getTotalElements());
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE tenant_id=? AND entity_type='MAINTENANCE_TICKET' AND entity_id=? AND action='START_MAINTENANCE'",Long.class,tenant,id));
     }
     @Test void concurrentStartOnlyOneSucceeds() throws Exception {
         long id=assigned(); CountDownLatch gate=new CountDownLatch(1);

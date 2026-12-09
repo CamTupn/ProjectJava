@@ -5,6 +5,9 @@ import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.UpdateTenantRequest;
 import com.scentstation.dto.response.TenantResponse;
 import com.scentstation.entity.Tenant;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
+import java.util.Objects;
 import com.scentstation.exception.ResourceConflictException;
 import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.mapper.TenantMapper;
@@ -28,15 +31,17 @@ public class TenantService {
     private final TenantRepository tenantRepository;
     private final TenantMapper tenantMapper;
     private final CurrentUserService currentUserService;
+    private final AuditLogService auditLogService;
 
     public TenantService(
             TenantRepository tenantRepository,
             TenantMapper tenantMapper,
-            CurrentUserService currentUserService) {
+            CurrentUserService currentUserService, AuditLogService auditLogService) {
 
         this.tenantRepository = tenantRepository;
         this.tenantMapper = tenantMapper;
         this.currentUserService = currentUserService;
+        this.auditLogService = auditLogService;
     }
 
     // 1. Xem danh sách tenant theo quyền truy cập
@@ -88,11 +93,16 @@ public class TenantService {
             );
         }
 
+        boolean changed = !Objects.equals(tenant.getName(), name) || !Objects.equals(tenant.getCode(), code);
         tenant.setName(name);
         tenant.setCode(code);
 
         Tenant savedTenant = tenantRepository.save(tenant);
 
+        if (changed) {
+            var actor = currentUserService.getCurrentUser();
+            auditLogService.record(AuditAction.UPDATE_TENANT, AuditAction.ENTITY_TENANT, id, id, actor.userId(), null, Map.of("configurationChanged", true));
+        }
         return tenantMapper.toResponse(savedTenant);
     }
 
@@ -168,6 +178,7 @@ public class TenantService {
             try {
                     Tenant savedTenant = tenantRepository.saveAndFlush(tenant);
 
+                    auditLogService.record(AuditAction.CREATE_TENANT, AuditAction.ENTITY_TENANT, savedTenant.getId(), savedTenant.getId(), current.userId(), null, Map.of("status", "ACTIVE"));
                     return tenantMapper.toResponse(savedTenant);
 
             } catch (DataIntegrityViolationException ex) {

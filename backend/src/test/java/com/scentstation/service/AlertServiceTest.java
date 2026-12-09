@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +36,9 @@ class AlertServiceTest {
     @Spy
     private MonitoringMapper mapper =
             new MonitoringMapper();
+
+    @Mock
+    private AuditLogService auditLogService;
 
     @InjectMocks
     private AlertService alertService;
@@ -147,6 +151,7 @@ class AlertServiceTest {
                 res.getStatus()
         );
         assertNotNull(res.getAcknowledgedAt());
+        verify(auditLogService).record(AuditAction.ACKNOWLEDGE_ALERT, AuditAction.ENTITY_ALERT, 5L, 10L, 99L, Map.of("alertStatus", "OPEN"), Map.of("alertStatus", "ACKNOWLEDGED"));
     }
 
     @Test

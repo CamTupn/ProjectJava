@@ -3,6 +3,7 @@ package com.scentstation.service;
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.dto.request.ChangePasswordRequest;
 import com.scentstation.entity.User;
+import com.scentstation.entity.AuditAction;
 import com.scentstation.repository.UserRepository;
 import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.dto.request.ResetPasswordRequest;
@@ -22,15 +23,17 @@ public class PasswordService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final CurrentUserService currentUserService;
+    private final AuditLogService auditLogService;
 
     public PasswordService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            CurrentUserService currentUserService) {
+            CurrentUserService currentUserService, AuditLogService auditLogService) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.currentUserService = currentUserService;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional
@@ -125,6 +128,8 @@ public class PasswordService {
 
         // 11. Persist changes
         userRepository.save(user);
+        auditLogService.record(AuditAction.CHANGE_PASSWORD, AuditAction.ENTITY_USER, user.getId(),
+                user.getTenant() == null ? null : user.getTenant().getId(), current.userId(), null, null);
     }
 
     private void validateNewPassword(String password) {
@@ -241,6 +246,8 @@ public class PasswordService {
 
         // 8. Save changes
         userRepository.save(targetUser);
+        auditLogService.record(AuditAction.RESET_USER_PASSWORD, AuditAction.ENTITY_USER, targetUser.getId(),
+                targetUser.getTenant() == null ? null : targetUser.getTenant().getId(), current.userId(), null, null);
     }
 
 }

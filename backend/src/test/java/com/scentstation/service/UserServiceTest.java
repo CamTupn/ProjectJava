@@ -6,6 +6,8 @@ import com.scentstation.dto.request.UpdateUserRequest;
 import com.scentstation.entity.Role;
 import com.scentstation.entity.Tenant;
 import com.scentstation.entity.User;
+import com.scentstation.entity.AuditAction;
+import java.util.Map;
 import com.scentstation.exception.ResourceNotFoundException;
 import com.scentstation.mapper.UserMapper;
 import com.scentstation.repository.UserRepository;
@@ -56,6 +58,9 @@ class UserServiceTest {
 
     @Mock
     private PasswordService passwordService;
+
+    @Mock
+    private AuditLogService auditLogService;
 
     @InjectMocks
     private UserService userService;
@@ -144,6 +149,8 @@ class UserServiceTest {
         );
 
         verify(userRepository).save(employeeB);
+        verify(auditLogService).record(AuditAction.UPDATE_USER, "USER", 30L, 2L, 1L, null,
+                Map.of("fullNameChanged", true, "emailChanged", true));
     }
 
     // =========================================
@@ -978,5 +985,22 @@ class UserServiceTest {
 
             verify(userRepository, never())
                             .save(any(User.class));
+            verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void createUserAndUpdateStatusTriggerAuditLogOnlyOnActualChanges() {
+            mockCurrentUser(1L, null, "PLATFORM_SUPER_ADMIN");
+
+            when(userRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(employeeA));
+            when(userRepository.save(employeeA)).thenReturn(employeeA);
+
+            // No-op (already ACTIVE) should not call auditLogService
+            userService.updateUserStatus(10L, "ACTIVE");
+            verify(auditLogService, never()).recordUserStatusChanged(any(), any(), any());
+
+            // Real change ACTIVE -> LOCKED records audit
+            userService.updateUserStatus(10L, "LOCKED");
+            verify(auditLogService).recordUserStatusChanged(employeeA, "ACTIVE", "LOCKED");
     }
 }

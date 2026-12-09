@@ -67,6 +67,9 @@ class RefillServiceTest {
     @Mock
     private OrderRepository orderRepository;
 
+    @Mock
+    private AuditLogService auditLogService;
+
     private RefillService service;
 
     @BeforeEach
@@ -84,7 +87,8 @@ class RefillServiceTest {
                 inventoryService,
                 mapper,
                 currentUserService,
-                orderRepository);
+                orderRepository,
+                auditLogService);
     }
 
     private void loginAs(Long tenantId, String... roles) {
@@ -514,6 +518,15 @@ class RefillServiceTest {
 
         verify(transactionRepository)
                 .saveAndFlush(any(InventoryTransaction.class));
+
+        verify(auditLogService).recordSlotRefilled(
+                TENANT_ID,
+                slot.getMachine().getId(),
+                SLOT_ID,
+                300L,
+                new BigDecimal("20.00"),
+                new BigDecimal("25.00"),
+                new BigDecimal("5.00"));
     }
 
     @Test
@@ -540,6 +553,7 @@ class RefillServiceTest {
                 slot.getCurrentVolumeMl());
 
         assertNothingWritten();
+        verifyNoInteractions(auditLogService);
     }
 
 }
