@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sparkles,
   Wallet,
+  Droplets,
 } from 'lucide-react'
 
 const menuItems = [
@@ -30,6 +31,7 @@ const menuItems = [
   { label: 'Khe máy', path: '/admin/slots', icon: Layers },
   { label: 'Đơn hàng', path: '/admin/orders', icon: ShoppingCart },
   { label: 'Thanh toán', path: '/admin/payments', icon: Wallet,},
+  { label: 'Lệnh xịt', path: '/admin/dispenses', icon: Droplets },
 ]
 
 const navClass = (active: boolean) =>

@@ -46,6 +46,7 @@ import FragranceDetailPage from './pages/kiosk/FragranceDetailPage'
 import PaymentPage from './pages/kiosk/PaymentPage'
 import DispensingPage from './pages/kiosk/DispensingPage'
 import ResultPage from './pages/kiosk/ResultPage'
+import DispensesPage from './pages/admin/dispense/DispensesPage'
 import PaymentsPage from './pages/admin/payments/PaymentsPage'
 
 function HomeRedirect() {
@@ -94,6 +95,7 @@ function App() {
           <Route path="slots" element={<SlotsPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
+          <Route path="dispenses" element={<DispensesPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
@@ -135,6 +137,7 @@ function App() {
           <Route path="dashboard" element={<TenantDashboardPage />} />
           <Route path="orders" element={<TenantOrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
+          <Route path="dispenses" element={<DispensesPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<TenantSettingsPage />} />
           <Route path="users" element={<TenantUsersPage />} />
@@ -184,6 +187,7 @@ function App() {
 
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
+          <Route path="dispenses" element={<DispensesPage />} />
         </Route>
       </Route>
 
@@ -221,6 +225,8 @@ function App() {
               />
             }
           />
+
+          <Route path="dispenses" element={<DispensesPage />} />
 
           <Route
             path="maintenance"

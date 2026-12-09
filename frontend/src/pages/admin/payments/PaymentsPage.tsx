@@ -2,7 +2,7 @@ import { useManagementLanguage } from '../../../i18n/useManagementLanguage'
 import ScopeFilters from '../../../components/filters/ScopeFilters'
 import { emptyScope, matchesScope } from '../../../components/filters/scopeTypes'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { Eye, RefreshCw, Search } from 'lucide-react'
 import { useAuth } from '../../../auth/useAuth'
 import { getApiErrorMessage } from '../../../services/apiClient'
@@ -21,7 +21,8 @@ const control = 'min-w-0 rounded-xl border border-gray-200 bg-white px-3 py-3 te
 
 export default function PaymentsPage() {
   const { user } = useAuth()
-  return <PaymentList key={`${user?.id ?? ''}-${user?.tenantId ?? ''}`}/>
+  const { search: routeSearch } = useLocation()
+  return <PaymentList key={`${routeSearch}-${user?.id ?? ''}-${user?.tenantId ?? ''}`}/>
 }
 
 function PaymentList() {
@@ -40,7 +41,12 @@ function PaymentList() {
   const [provider, setProvider] = useState('')
   const [scope, setScope] = useState(emptyScope)
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [params, setParams] = useSearchParams()
+  const initialId = Number(params.get('detail'))
+  const [selected, setSelected] = useState<number | null>(() => Number.isSafeInteger(initialId) && initialId > 0 ? initialId : null)
+  function clearDetailParam() {
+    if (params.has('detail')) { const next = new URLSearchParams(params); next.delete('detail'); setParams(next, {replace:true}) }
+  }
   const [detail, setDetail] = useState<PaymentResponse | null>(null)
   const [detailError, setDetailError] = useState('')
 
@@ -103,7 +109,7 @@ function PaymentList() {
     [vi ? 'Chờ thanh toán' : 'Pending', String(scopedPayments.filter(p => p.status === 'PENDING').length)],
     [vi ? 'Thanh toán payOS thành công' : 'Successful payOS amount', [...totals].map(([c,a]) => money(a,c)).join(' / ') || '—'],
   ]
-  function closeDetail() { setSelected(null); setDetail(null); setDetailError('') }
+  function closeDetail() { clearDetailParam(); setSelected(null); setDetail(null); setDetailError('') }
   function refresh() { closeDetail(); setLoading(true); setError(''); setOrderError(''); setPayments([]); setOrders([]); setScope(emptyScope); setProvider(''); setPage(1); setReload(v => v+1) }
   function openDetail(id: number) { setDetail(null); setDetailError(''); setSelected(id) }
   return (
