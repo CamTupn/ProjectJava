@@ -21,6 +21,7 @@ import {
   Droplets,
   BellRing,
   Activity,
+  Wrench,
 } from 'lucide-react'
 
 const menuItems = [
@@ -36,6 +37,7 @@ const menuItems = [
   { label: 'Lệnh xịt', path: '/admin/dispenses', icon: Droplets },
   { label: 'Theo dõi máy', path: '/admin/monitoring', icon: Activity },
   { label: 'Cảnh báo', path: '/admin/alerts', icon: BellRing },
+  { label: 'Bảo trì', path: '/admin/maintenance', icon: Wrench },
 ]
 
 const navClass = (active: boolean) =>
