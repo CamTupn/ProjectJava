@@ -21,6 +21,7 @@ const dictionary: Record<string, string> = {
   "Quản lý thương hiệu": "Brand management",
   "Cài đặt thương hiệu": "Brand settings",
   "Quản lý vận hành": "Operations management",
+  "Cảnh báo": "Alerts",
   "Theo dõi máy": "Machine monitoring",
   "Kỹ thuật viên": "Technician",
   "Thiết bị": "Devices",

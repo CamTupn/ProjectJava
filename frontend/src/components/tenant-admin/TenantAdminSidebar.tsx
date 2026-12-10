@@ -23,6 +23,8 @@ import {
   Sparkles,
   Wallet,
   Droplets,
+  BellRing,
+  Activity,
 } from 'lucide-react'
 
 const menuItems = [
@@ -68,6 +70,8 @@ const menuItems = [
     icon: Wallet,
   },
   { label: 'Lệnh xịt', path: '/tenant-admin/dispenses', icon: Droplets },
+  { label: 'Theo dõi máy', path: '/tenant-admin/monitoring', icon: Activity },
+  { label: 'Cảnh báo', path: '/tenant-admin/alerts', icon: BellRing },
   {
     label: 'Báo cáo & Thống kê',
     path: '/tenant-admin/reports',

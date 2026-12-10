@@ -87,6 +87,29 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
             Pageable pageable
     );
 
+    @Query("""
+        SELECT a FROM Alert a LEFT JOIN a.machine m LEFT JOIN m.location l
+        WHERE a.tenantId = :tenantId
+          AND (:machineId IS NULL OR m.id = :machineId)
+          AND (:locationId IS NULL OR l.id = :locationId)
+          AND (:status IS NULL OR a.status = :status)
+          AND (:type IS NULL OR a.type = :type)
+          AND (:severity IS NULL OR a.severity = :severity)
+          AND (:search IS NULL OR LOWER(a.title) LIKE :search OR LOWER(a.message) LIKE :search
+               OR LOWER(m.machineCode) LIKE :search OR LOWER(l.name) LIKE :search OR a.id = :searchId)
+        ORDER BY a.createdAt DESC, a.id DESC
+        """)
+    Page<Alert> searchAlerts(@Param("tenantId") Long tenantId, @Param("status") AlertStatus status,
+        @Param("machineId") Long machineId, @Param("locationId") Long locationId,
+        @Param("type") AlertType type, @Param("severity") String severity,
+        @Param("search") String search, @Param("searchId") Long searchId, Pageable pageable);
+
+    @Query("""
+        SELECT new com.scentstation.dto.response.AlertMachineOption(m.id, m.machineCode, l.id, l.name)
+        FROM Machine m LEFT JOIN m.location l WHERE m.tenantId = :tenantId ORDER BY m.machineCode
+        """)
+    List<com.scentstation.dto.response.AlertMachineOption> alertMachineOptions(@Param("tenantId") Long tenantId);
+
     long countByTenantIdAndStatusIn(
             Long tenantId,
             Collection<AlertStatus> statuses

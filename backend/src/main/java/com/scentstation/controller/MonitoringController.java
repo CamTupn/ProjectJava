@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @PreAuthorize("""
         hasAnyRole(
+            'PLATFORM_SUPER_ADMIN',
             'BRAND_ADMIN',
             'OPERATIONS_MANAGER',
             'TECHNICIAN'
@@ -30,24 +31,25 @@ public class MonitoringController {
     private final CurrentUserService currentUserService;
 
     @GetMapping("/overview")
-    public ResponseEntity<MonitoringOverviewResponse> getOverview() {
+    public ResponseEntity<MonitoringOverviewResponse> getOverview(@RequestParam(required = false) Long tenantId) {
 
         return ResponseEntity.ok(
                 monitoringService.getOverview(
-                        getCurrentTenantId()
+                        readTenantId(tenantId)
                 )
         );
     }
 
     @GetMapping("/machines/{machineId}")
     public ResponseEntity<MachineMonitoringResponse> getMachineMonitoring(
-            @PathVariable Long machineId
+            @PathVariable Long machineId,
+            @RequestParam(required = false) Long tenantId
     ) {
 
         return ResponseEntity.ok(
                 monitoringService.getMachineMonitoring(
                         machineId,
-                        getCurrentTenantId()
+                        readTenantId(tenantId)
                 )
         );
     }
@@ -55,13 +57,14 @@ public class MonitoringController {
     @GetMapping("/machines/{machineId}/sensor-readings")
     public ResponseEntity<Page<SensorReadingResponse>> getSensorReadings(
             @PathVariable Long machineId,
+            @RequestParam(required = false) Long tenantId,
             Pageable pageable
     ) {
 
         return ResponseEntity.ok(
                 monitoringService.getSensorReadings(
                         machineId,
-                        getCurrentTenantId(),
+                        readTenantId(tenantId),
                         pageable
                 )
         );
@@ -70,16 +73,35 @@ public class MonitoringController {
     @GetMapping("/machines/{machineId}/device-events")
     public ResponseEntity<Page<DeviceEventResponse>> getDeviceEvents(
             @PathVariable Long machineId,
+            @RequestParam(required = false) Long tenantId,
             Pageable pageable
     ) {
 
         return ResponseEntity.ok(
                 monitoringService.getDeviceEvents(
                         machineId,
-                        getCurrentTenantId(),
+                        readTenantId(tenantId),
                         pageable
                 )
         );
+    }
+
+    private Long readTenantId(Long requestedTenantId) {
+        if (currentUserService.isPlatformAdmin()) {
+            if (requestedTenantId == null) {
+                throw new AccessDeniedException("Select a tenant first");
+            }
+            if (requestedTenantId <= 0) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid tenantId");
+            }
+            return requestedTenantId;
+        }
+        Long ownTenantId = getCurrentTenantId();
+        if (requestedTenantId != null && !ownTenantId.equals(requestedTenantId)) {
+            throw new AccessDeniedException("Cannot access another tenant");
+        }
+        return ownTenantId;
     }
 
     private Long getCurrentTenantId() {

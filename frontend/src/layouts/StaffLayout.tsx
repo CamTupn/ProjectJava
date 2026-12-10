@@ -21,6 +21,7 @@ import {
   Wind,
   Wallet,
   Droplets,
+  BellRing,
 } from 'lucide-react'
 
 import { useAuth } from '../auth/useAuth'
@@ -52,6 +53,7 @@ const staffConfigs = {
         icon: Wallet,
       },
       { label: 'Lệnh xịt', path: '/operations/dispenses', icon: Droplets },
+      { label: 'Cảnh báo', path: '/operations/alerts', icon: BellRing },
     ],
   },
   TECHNICIAN: {
@@ -69,6 +71,7 @@ const staffConfigs = {
         icon: Cpu,
       },
       { label: 'Lệnh xịt', path: '/technician/dispenses', icon: Droplets },
+      { label: 'Cảnh báo', path: '/technician/alerts', icon: BellRing },
       {
         label: 'Bảo trì',
         path: '/technician/maintenance',
@@ -95,6 +98,7 @@ const staffConfigs = {
         path: '/inventory/refills',
         icon: Package,
       },
+      { label: 'Cảnh báo', path: '/inventory/alerts', icon: BellRing },
     ],
   },
 }

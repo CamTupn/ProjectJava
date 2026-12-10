@@ -1,0 +1,17 @@
+import { useState } from 'react'
+import type { AlertAction, AlertRecord } from '../../../types/alertApiTypes'
+import { alertService } from '../../../services/alertService'
+import { getApiErrorMessage } from '../../../services/apiClient'
+import { formatOrderDate } from '../orders/orderUtils'
+import { Dialog, Status } from '../monitoring/MonitoringControls'
+import { button, label, panel, primary } from '../monitoring/monitoringUtils'
+import { actionLabel, roleActions } from './alertUtils'
+export default function AlertDetail({alert,vi,roles,onClose,onChanged}:{alert:AlertRecord;vi:boolean;roles:string[];onClose:()=>void;onChanged:(a:AlertRecord)=>void}){
+ const [pending,setPending]=useState<AlertAction|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ async function submit(){if(!pending||busy)return;setBusy(true);setError('');try{const updated=await alertService.act(alert.id,pending);onChanged(updated);setPending(null)}catch(e){setError(getApiErrorMessage(e))}finally{setBusy(false)}}
+ const actions=roleActions(alert.status,alert.type,roles)
+ const offlineMessage=alert.type==='MACHINE_OFFLINE' ? alert.message?.match(/^Machine (.+) has been offline for more than (\d+) seconds$/) : null
+ const displayMessage=vi&&offlineMessage ? `Thiết bị ${offlineMessage[1]} đã mất kết nối hơn ${offlineMessage[2]} giây.` : alert.message
+ const date=(v:string|null)=>formatOrderDate(v,vi?'vi':'en')
+ return <Dialog title={`${vi?'Chi tiết cảnh báo':'Alert details'} #${alert.id}`} onClose={()=>{if(!busy)onClose()}} vi={vi}><div className="space-y-4"><div className={panel}><div className="flex flex-wrap gap-2"><Status value={alert.status} vi={vi}/><Status value={alert.severity} vi={vi}/></div><h3 className="mt-3 font-semibold">{label(alert.type,vi)}</h3><p className="break-words text-xs text-slate-500">{alert.type}</p><p className="mt-2 break-words text-slate-600">{displayMessage??'—'}</p>{vi&&offlineMessage&&<p className="mt-1 text-xs text-slate-500">{alert.message}</p>}</div><div className={`${panel} grid gap-3 md:grid-cols-2 text-sm`}><div>{vi?'Máy':'Machine'}: {alert.machineCode}</div><div>{vi?'Khe':'Slot'}: {alert.slotNumber??'—'}</div><div>{vi?'Phát hiện':'Triggered'}: {date(alert.triggeredAt)}</div><div>{vi?'Tiếp nhận':'Acknowledged'}: {date(alert.acknowledgedAt)}</div><div>{vi?'Kết thúc':'Closed'}: {date(alert.resolvedAt)}</div><div>{vi?'Sự kiện liên quan':'Related event'}: {alert.deviceEventId??'—'}</div></div>{actions.length>0&&<div className={panel}><div className="flex flex-wrap gap-2">{actions.map(a=><button key={a} className={`${button} ${a==='resolve'?'bg-green-50 text-green-700':a==='dismiss'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-800'}`} disabled={busy} onClick={()=>setPending(a)}>{actionLabel(a,vi)}</button>)}</div>{pending&&<div className="mt-3 space-y-3"><p>{vi?'Xác nhận thao tác':'Confirm action'}: <strong>{actionLabel(pending,vi)}</strong></p><p className="text-sm text-slate-500">{vi?'Chỉ xác nhận đã xử lý khi sự cố thực sự được giải quyết.':'Resolve only after the issue has actually been addressed.'}</p><div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>void submit()}>{busy?'...':vi?'Xác nhận':'Confirm'}</button><button className={button} disabled={busy} onClick={()=>setPending(null)}>{vi?'Hủy':'Cancel'}</button></div></div>}{error&&<p role="alert" className="mt-3 text-red-700">{error}</p>}</div>}</div></Dialog>
+}

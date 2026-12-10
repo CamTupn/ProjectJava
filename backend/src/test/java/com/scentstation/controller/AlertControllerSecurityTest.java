@@ -100,10 +100,10 @@ class AlertControllerSecurityTest {
         when(alertService.acknowledge(100L, 1L, 5L))
                 .thenReturn(mock(AlertResponse.class));
 
-        when(alertService.resolve(100L, 1L, 5L))
+        when(alertService.resolve(100L, 1L, 5L, java.util.Set.of(role)))
                 .thenReturn(mock(AlertResponse.class));
 
-        when(alertService.dismiss(100L, 1L, 5L))
+        when(alertService.dismiss(100L, 1L, 5L, java.util.Set.of(role)))
                 .thenReturn(mock(AlertResponse.class));
 
         mockMvc.perform(post(BASE + "/100/acknowledge")
@@ -116,11 +116,11 @@ class AlertControllerSecurityTest {
 
         mockMvc.perform(post(BASE + "/100/dismiss")
                         .with(user("tester").roles(role)))
-                .andExpect(status().isOk());
+                .andExpect(role.equals("OPERATIONS_MANAGER") ? status().isOk() : status().isForbidden());
 
         verify(alertService).acknowledge(100L, 1L, 5L);
-        verify(alertService).resolve(100L, 1L, 5L);
-        verify(alertService).dismiss(100L, 1L, 5L);
+        verify(alertService).resolve(100L, 1L, 5L, java.util.Set.of(role));
+        verify(alertService, times(role.equals("OPERATIONS_MANAGER") ? 1 : 0)).dismiss(100L, 1L, 5L, java.util.Set.of(role));
     }
 
     @ParameterizedTest
@@ -148,8 +148,10 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    void platformAdminCannotListTenantAlerts()
+    void platformAdminCannotListTenantAlertsWithoutTenantSelection()
             throws Exception {
+
+        when(currentUserService.isPlatformAdmin()).thenReturn(true);
 
         mockMvc.perform(get(BASE)
                         .with(user("admin")
@@ -244,7 +246,7 @@ class AlertControllerSecurityTest {
         when(currentUserService.getCurrentUserId())
                 .thenReturn(20L);
 
-        when(alertService.resolve(100L, 2L, 20L))
+        when(alertService.resolve(100L, 2L, 20L, java.util.Set.of("OPERATIONS_MANAGER")))
                 .thenThrow(new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Alert not found"
@@ -266,7 +268,7 @@ class AlertControllerSecurityTest {
         when(currentUserService.getCurrentUserId())
                 .thenReturn(20L);
 
-        when(alertService.dismiss(100L, 2L, 20L))
+        when(alertService.dismiss(100L, 2L, 20L, java.util.Set.of("OPERATIONS_MANAGER")))
                 .thenThrow(new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Alert not found"
@@ -313,29 +315,15 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    void clientCannotOverrideTenantId()
-            throws Exception {
-
-        when(currentUserService.getCurrentTenantId())
-                .thenReturn(1L);
-
-        when(alertService.getAlerts(
-                eq(1L),
-                isNull(),
-                isNull(),
-                any(Pageable.class)))
-                .thenReturn(Page.empty());
+    void clientCannotOverrideTenantId() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
 
         mockMvc.perform(get(BASE)
                         .param("tenantId", "999")
                         .with(user("tester").roles("BRAND_ADMIN")))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
-        verify(alertService).getAlerts(
-                eq(1L),
-                isNull(),
-                isNull(),
-                any(Pageable.class));
+        verifyNoInteractions(alertService);
     }
 
     @Test
@@ -362,5 +350,42 @@ class AlertControllerSecurityTest {
 
         verify(alertService, never())
                 .acknowledge(100L, 999L, 999L);
+    }
+    @Test
+    void platformAdminCanReadSelectedTenant() throws Exception {
+        when(currentUserService.isPlatformAdmin()).thenReturn(true);
+        when(alertService.getAlerts(eq(2L), isNull(), isNull(), any(Pageable.class))).thenReturn(Page.empty());
+        mockMvc.perform(get(BASE).param("tenantId", "2").with(user("admin").roles("PLATFORM_SUPER_ADMIN")))
+                .andExpect(status().isOk());
+        verify(alertService).getAlerts(eq(2L), isNull(), isNull(), any(Pageable.class));
+    }
+
+    @Test
+    void tenantUserCannotOverrideAlertScope() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
+        mockMvc.perform(get(BASE).param("tenantId", "2").with(user("brand").roles("BRAND_ADMIN")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(alertService);
+    }
+    @Test
+    void inventoryCanReadMachineOptionsWithinTenant() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
+        when(alertService.machineOptions(1L)).thenReturn(java.util.List.of(
+                new com.scentstation.dto.response.AlertMachineOption(10L, "M-10", 3L, "Location")));
+        mockMvc.perform(get(BASE + "/machine-options").with(user("stock").roles("INVENTORY_STAFF")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].machineId").value(10));
+        mockMvc.perform(get(BASE + "/machine-options").param("tenantId", "2")
+                .with(user("stock").roles("INVENTORY_STAFF"))).andExpect(status().isForbidden());
+        verify(alertService, times(1)).machineOptions(1L);
+    }
+
+    @Test
+    void inventoryCannotResolveTechnicalAlertThroughApi() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
+        when(currentUserService.getCurrentUserId()).thenReturn(5L);
+        when(alertService.resolve(100L, 1L, 5L, java.util.Set.of("INVENTORY_STAFF")))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("Cannot resolve this alert type"));
+        mockMvc.perform(post(BASE + "/100/resolve").with(user("stock").roles("INVENTORY_STAFF")))
+                .andExpect(status().isForbidden());
     }
 }

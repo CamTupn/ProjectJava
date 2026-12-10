@@ -339,8 +339,8 @@ class MonitoringIntegrationTest {
         assertNotFound(() -> monitoring.getSensorReadings(machineId, otherTenantId, Pageable.unpaged()));
         assertNotFound(() -> monitoring.getDeviceEvents(machineId, otherTenantId, Pageable.unpaged()));
         assertNotFound(() -> alerts.acknowledge(alertId, otherTenantId, null));
-        assertNotFound(() -> alerts.resolve(alertId, otherTenantId, null));
-        assertNotFound(() -> alerts.dismiss(alertId, otherTenantId, null));
+        assertNotFound(() -> alerts.resolve(alertId, otherTenantId, null, java.util.Set.of("OPERATIONS_MANAGER")));
+        assertNotFound(() -> alerts.dismiss(alertId, otherTenantId, null, java.util.Set.of("OPERATIONS_MANAGER")));
         assertEquals(0, alerts.getAlerts(otherTenantId, null, null, Pageable.unpaged()).getTotalElements());
         assertEquals(0, monitoring.getOverview(otherTenantId).getTotalMachines());
         assertEquals(0, monitoring.getOverview(otherTenantId).getActiveAlerts());
@@ -354,7 +354,7 @@ class MonitoringIntegrationTest {
         Long alertId = jdbc.queryForObject("SELECT id FROM alerts WHERE tenant_id=? AND alert_type='LOW_STOCK'", Long.class, tenantId);
         assertEquals(AlertStatus.ACKNOWLEDGED, alerts.acknowledge(alertId, tenantId, actorId).getStatus());
         assertEquals(1, alertCount("LOW_STOCK", "ACKNOWLEDGED"));
-        assertEquals(AlertStatus.RESOLVED, alerts.resolve(alertId, tenantId, actorId).getStatus());
+        assertEquals(AlertStatus.RESOLVED, alerts.resolve(alertId, tenantId, actorId, java.util.Set.of("INVENTORY_STAFF")).getStatus());
         assertEquals(1, alertCount("LOW_STOCK", "RESOLVED"));
         var ex = assertThrows(ResponseStatusException.class, () -> alerts.acknowledge(alertId, tenantId, actorId));
         assertEquals(400, ex.getStatusCode().value());
@@ -797,5 +797,18 @@ class MonitoringIntegrationTest {
         return new SimpleJdbcInsert(jdbc).withTableName(table)
                 .usingColumns(values.keySet().toArray(new String[0]))
                 .usingGeneratedKeyColumns("id").executeAndReturnKey(values).longValue();
+    }
+    @Test
+    void alertFiltersAndOptionsAreTenantScoped() {
+        prepareLowStock();
+        var filtered = alerts.searchAlerts(tenantId, AlertStatus.OPEN, machineId, null,
+                AlertType.LOW_STOCK, "WARNING", null, Pageable.unpaged());
+        assertEquals(1, filtered.getTotalElements());
+        assertEquals(0, alerts.searchAlerts(otherTenantId, null, machineId, null,
+                null, null, null, Pageable.unpaged()).getTotalElements());
+        assertEquals(0, alerts.searchAlerts(tenantId, null, machineId, null,
+                AlertType.DEVICE_ERROR, null, null, Pageable.unpaged()).getTotalElements());
+        assertTrue(alerts.machineOptions(tenantId).stream().anyMatch(m -> m.machineId().equals(machineId)));
+        assertTrue(alerts.machineOptions(otherTenantId).isEmpty());
     }
 }
