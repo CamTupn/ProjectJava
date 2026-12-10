@@ -18,6 +18,22 @@ import jakarta.persistence.LockModeType;
 @Repository
 public interface AlertRepository extends JpaRepository<Alert, Long> {
 
+    interface MaintenanceAlertView {
+        Long getId();
+        Long getMachineId();
+        String getTitle();
+        String getStatus();
+    }
+
+    // Only read fields needed by maintenance; legacy alert types need not be hydrated.
+    @Query(value = """
+            SELECT id AS id, machine_id AS machineId, title AS title, status AS status
+            FROM alerts WHERE id = :id AND tenant_id = :tenantId
+            """, nativeQuery = true)
+    Optional<MaintenanceAlertView> findMaintenanceAlert(
+            @Param("id") Long id, @Param("tenantId") Long tenantId);
+
+
         @Lock(LockModeType.PESSIMISTIC_WRITE)
         @Query("""
                         SELECT a FROM Alert a

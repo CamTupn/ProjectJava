@@ -22,7 +22,7 @@ USE scentstation;
 
 LOCK TABLES `alerts` WRITE;
 /*!40000 ALTER TABLE `alerts` DISABLE KEYS */;
-INSERT INTO `alerts` VALUES (1,1,2,NULL,1,NULL,'MACHINE_CONNECTION','ERROR','Máy SCENT-M002 mất kết nối','Máy không gửi tín hiệu về máy chủ trong thời gian quy định.','OPEN','2026-11-16 02:31:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24'),(2,1,4,10,NULL,NULL,'LOW_STOCK','WARNING','Dung tích nước hoa sắp hết','Slot 3 của máy SCENT-M01 có lượng nước hoa thấp hơn ngưỡng cảnh báo.','ACKNOWLEDGED','2026-11-16 03:01:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24'),(3,2,7,NULL,2,NULL,'HARDWARE_ERROR','CRITICAL','Lỗi phần cứng máy AROMA-M02','Máy phát hiện lỗi phần cứng, cần kỹ thuật viên kiểm tra.','OPEN','2026-11-16 03:01:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24');
+INSERT INTO `alerts` VALUES (1,1,2,NULL,1,NULL,'MACHINE_OFFLINE','ERROR','Máy SCENT-M002 mất kết nối','Máy không gửi tín hiệu về máy chủ trong thời gian quy định.','OPEN','2026-11-16 02:31:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24'),(2,1,4,10,NULL,NULL,'LOW_STOCK','WARNING','Dung tích nước hoa sắp hết','Slot 3 của máy SCENT-M01 có lượng nước hoa thấp hơn ngưỡng cảnh báo.','ACKNOWLEDGED','2026-11-16 03:01:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24'),(3,2,7,NULL,2,NULL,'DEVICE_ERROR','CRITICAL','Lỗi phần cứng máy AROMA-M02','Máy phát hiện lỗi phần cứng, cần kỹ thuật viên kiểm tra.','OPEN','2026-11-16 03:01:24',NULL,NULL,'2026-11-16 03:01:24','2026-11-16 03:01:24');
 /*!40000 ALTER TABLE `alerts` ENABLE KEYS */;
 UNLOCK TABLES;
 

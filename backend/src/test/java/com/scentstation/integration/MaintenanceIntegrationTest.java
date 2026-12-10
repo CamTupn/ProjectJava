@@ -72,6 +72,44 @@ class MaintenanceIntegrationTest {
     }
     long create(Long a) { return service.create(new CreateMaintenanceTicketRequest(machine,a,"Pump","Inspect pump","HIGH")).id(); }
     long assigned() { long id=create(null); service.assign(id,new AssignMaintenanceRequest(tech)); return id; }
+    @Test void technicianOptionsOnlyReturnActiveTechniciansInOwnTenant() {
+        manager();
+        var ids=service.technicianOptions().stream().map(option -> option.id()).toList();
+        assertEquals(2,ids.size());
+        assertTrue(ids.contains(tech)); assertTrue(ids.contains(otherTech));
+        assertFalse(ids.contains(foreignTech)); assertFalse(ids.contains(inactive)); assertFalse(ids.contains(manager));
+    }
+    @Test void technicianCannotLoadAssignmentOptions() {
+        tech();
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,service::technicianOptions);
+    }
+    @Test void tenantFilterIsRestrictedToPlatformAdmin() {
+        manager(); long first=create(null);
+        long foreignManager=user(other,"mgr2","OPERATIONS_MANAGER","ACTIVE");
+        login(foreignManager,other,"OPERATIONS_MANAGER");
+        long second=service.create(new CreateMaintenanceTicketRequest(foreignMachine,null,"Foreign ticket","Inspect machine","HIGH")).id();
+        var p=new CurrentUserPrincipal(manager,"test",null,null,Set.of("PLATFORM_SUPER_ADMIN"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(p,null,List.of(new SimpleGrantedAuthority("ROLE_PLATFORM_SUPER_ADMIN"))));
+        var firstTenant=service.list(tenant,null,null,null,null,null,null,Pageable.unpaged());
+        assertEquals(1,firstTenant.getTotalElements()); assertEquals(first,firstTenant.getContent().get(0).id());
+        var secondTenant=service.list(other,null,null,null,null,null,null,Pageable.unpaged());
+        assertEquals(1,secondTenant.getTotalElements()); assertEquals(second,secondTenant.getContent().get(0).id());
+        manager();
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->service.list(other,null,null,null,null,null,null,Pageable.unpaged()));
+    }
+    @Test void detailSupportsLegacyAlertTypes() {
+        for (String legacyType : List.of("MACHINE_CONNECTION", "HARDWARE_ERROR")) {
+            long linkedAlert = alert(tenant,machine);
+            long id = create(linkedAlert);
+            jdbc.update("UPDATE alerts SET alert_type=? WHERE id=?",legacyType,linkedAlert);
+            var detail = service.detail(id);
+            assertNotNull(detail.alert());
+            assertEquals(linkedAlert,detail.alert().id());
+            assertEquals("Offline",detail.alert().title());
+            assertEquals("OPEN",detail.alert().status());
+            assertEquals(1,service.history(id,Pageable.unpaged()).getTotalElements());
+        }
+    }
     @Test void workflowAndIsolation() {
         long id=create(alert); assertEquals(OPEN,service.detail(id).status());
         service.assign(id,new AssignMaintenanceRequest(otherTech)); service.assign(id,new AssignMaintenanceRequest(tech));

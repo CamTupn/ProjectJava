@@ -54,6 +54,7 @@ const staffConfigs = {
       },
       { label: 'Lệnh xịt', path: '/operations/dispenses', icon: Droplets },
       { label: 'Cảnh báo', path: '/operations/alerts', icon: BellRing },
+      { label: 'Bảo trì', path: '/operations/maintenance', icon: Wrench },
     ],
   },
   TECHNICIAN: {

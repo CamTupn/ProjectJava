@@ -44,6 +44,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
             Long tenantId
     );
 
+    @Query("""
+        SELECT DISTINCT u FROM User u JOIN u.roles r
+        WHERE u.tenant.id = :tenantId AND u.status = 'ACTIVE'
+          AND r.code = 'TECHNICIAN'
+        ORDER BY u.fullName ASC, u.id ASC
+        """)
+    List<User> findActiveTechniciansByTenantId(@Param("tenantId") Long tenantId);
+
     // Lock user row when changing or resetting password
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")

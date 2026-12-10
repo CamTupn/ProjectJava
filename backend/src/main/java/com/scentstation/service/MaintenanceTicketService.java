@@ -134,11 +134,18 @@ public class MaintenanceTicketService {
     }
     public Page<MaintenanceTicketResponse> list(Long machineId, MaintenanceTicketStatus status, Long technicianId,
             MaintenancePriority priority, LocalDateTime from, LocalDateTime to, Pageable pageable) {
+        return list(null,machineId,status,technicianId,priority,from,to,pageable);
+    }
+    public Page<MaintenanceTicketResponse> list(Long tenantId, Long machineId, MaintenanceTicketStatus status,
+            Long technicianId, MaintenancePriority priority, LocalDateTime from, LocalDateTime to, Pageable pageable) {
         var p=reader();
+        if (tenantId!=null && !p.isPlatformSuperAdmin()) throw new AccessDeniedException("Only platform administrators can filter by tenant");
+        if (tenantId!=null && tenantId<=0) throw new IllegalArgumentException("Invalid tenantId");
         if (from!=null && to!=null && from.isAfter(to)) throw new IllegalArgumentException("from must be <= to");
         Specification<MaintenanceTicket> scope = (root,q,cb) -> {
             List<Predicate> conditions=new ArrayList<>();
             if (!p.isPlatformSuperAdmin()) conditions.add(cb.equal(root.get("tenantId"),p.tenantId()));
+            else if (tenantId!=null) conditions.add(cb.equal(root.get("tenantId"),tenantId));
             if (restricted(p)) conditions.add(cb.equal(root.get("assignedToUserId"),p.userId()));
             if (machineId!=null) conditions.add(cb.equal(root.get("machineId"),machineId));
             if (status!=null) conditions.add(cb.equal(root.get("status"),status));
@@ -149,6 +156,11 @@ public class MaintenanceTicketService {
             return cb.and(conditions.toArray(Predicate[]::new));
         };
         return tickets.findAll(scope,stablePage(pageable)).map(t -> response(t,false));
+    }
+    public List<MaintenanceTicketResponse.UserSummary> technicianOptions() {
+        var p=require("OPERATIONS_MANAGER");
+        return users.findActiveTechniciansByTenantId(p.tenantId()).stream()
+                .map(u -> new MaintenanceTicketResponse.UserSummary(u.getId(),u.getFullName())).toList();
     }
     private Pageable stablePage(Pageable page) {
         if (page.isUnpaged()) page=PageRequest.of(0,20);
@@ -220,8 +232,8 @@ public class MaintenanceTicketService {
         if (detail) {
             machine=machines.findById(t.getMachineId()).filter(m -> Objects.equals(m.getTenantId(),t.getTenantId()))
                 .map(m -> new MaintenanceTicketResponse.MachineSummary(m.getId(),m.getMachineCode())).orElse(null);
-            if (t.getAlertId()!=null) alert=alerts.findById(t.getAlertId()).filter(a -> Objects.equals(a.getTenantId(),t.getTenantId()) && a.getMachine()!=null && Objects.equals(a.getMachine().getId(),t.getMachineId()))
-                .map(a -> new MaintenanceTicketResponse.AlertSummary(a.getId(),a.getTitle(),a.getStatus().name())).orElse(null);
+            if (t.getAlertId()!=null) alert=alerts.findMaintenanceAlert(t.getAlertId(),t.getTenantId()).filter(a -> Objects.equals(a.getMachineId(),t.getMachineId()))
+                .map(a -> new MaintenanceTicketResponse.AlertSummary(a.getId(),a.getTitle(),a.getStatus())).orElse(null);
             reporter=userSummary(t.getReportedByUserId(),t.getTenantId()); assignee=userSummary(t.getAssignedToUserId(),t.getTenantId());
             var resolution=logs.findFirstByTicketIdAndActionOrderByCreatedAtDescIdDesc(t.getId(),"RESOLVE");
             if (resolution.isPresent() && resolution.get().getDescription()!=null) {

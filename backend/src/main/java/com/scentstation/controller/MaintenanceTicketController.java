@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/maintenance-tickets")
@@ -29,12 +30,16 @@ public class MaintenanceTicketController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Ticket created",service.create(req)));
     }
     @GetMapping @PreAuthorize(READ)
-    public ApiResponse<Page<MaintenanceTicketResponse>> list(@RequestParam(required=false) Long machineId,
+    public ApiResponse<Page<MaintenanceTicketResponse>> list(@RequestParam(required=false) Long tenantId, @RequestParam(required=false) Long machineId,
             @RequestParam(required=false) MaintenanceTicketStatus status, @RequestParam(required=false) Long technicianId,
             @RequestParam(required=false) MaintenancePriority priority,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime to, Pageable pageable) {
-        return ApiResponse.success("Tickets retrieved",service.list(machineId,status,technicianId,priority,from,to,pageable));
+        return ApiResponse.success("Tickets retrieved",service.list(tenantId,machineId,status,technicianId,priority,from,to,pageable));
+    }
+    @GetMapping("/technicians") @PreAuthorize(MANAGE)
+    public ApiResponse<List<MaintenanceTicketResponse.UserSummary>> technicianOptions() {
+        return ApiResponse.success("Technicians retrieved",service.technicianOptions());
     }
     @GetMapping("/{id}") @PreAuthorize(READ)
     public ApiResponse<MaintenanceTicketResponse> detail(@PathVariable Long id) { return ApiResponse.success("Ticket retrieved",service.detail(id)); }

@@ -48,6 +48,7 @@ import DispensingPage from './pages/kiosk/DispensingPage'
 import ResultPage from './pages/kiosk/ResultPage'
 import MonitoringPage from './pages/admin/monitoring/MonitoringPage'
 import AlertsPage from './pages/admin/alerts/AlertsPage'
+import MaintenancePage from './pages/admin/maintenance/MaintenancePage'
 import DispensesPage from './pages/admin/dispense/DispensesPage'
 import PaymentsPage from './pages/admin/payments/PaymentsPage'
 
@@ -96,6 +97,7 @@ function App() {
           <Route path="machines" element={<MachinesPage />} />
           <Route path="monitoring" element={<MonitoringPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path="maintenance" element={<MaintenancePage />} />
           <Route path="slots" element={<SlotsPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
@@ -150,6 +152,7 @@ function App() {
           <Route path="machines" element={<TenantMachinesPage />} />
           <Route path="monitoring" element={<MonitoringPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path="maintenance" element={<MaintenancePage />} />
           <Route path="slots" element={<TenantSlotsPage />} />
         </Route>
       </Route>
@@ -183,6 +186,7 @@ function App() {
 
           <Route path="machines" element={<MonitoringPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route path="maintenance" element={<MaintenancePage />} />
 
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
@@ -220,15 +224,7 @@ function App() {
 
           <Route path="dispenses" element={<DispensesPage />} />
 
-          <Route
-            path="maintenance"
-            element={
-              <StaffPage
-                role="TECHNICIAN"
-                section="maintenance"
-              />
-            }
-          />
+          <Route path="maintenance" element={<MaintenancePage />} />
         </Route>
       </Route>
 

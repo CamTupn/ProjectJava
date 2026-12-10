@@ -25,6 +25,7 @@ import {
   Droplets,
   BellRing,
   Activity,
+  Wrench,
 } from 'lucide-react'
 
 const menuItems = [
@@ -72,6 +73,7 @@ const menuItems = [
   { label: 'Lệnh xịt', path: '/tenant-admin/dispenses', icon: Droplets },
   { label: 'Theo dõi máy', path: '/tenant-admin/monitoring', icon: Activity },
   { label: 'Cảnh báo', path: '/tenant-admin/alerts', icon: BellRing },
+  { label: 'Bảo trì', path: '/tenant-admin/maintenance', icon: Wrench },
   {
     label: 'Báo cáo & Thống kê',
     path: '/tenant-admin/reports',

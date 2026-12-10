@@ -5,6 +5,8 @@ import com.scentstation.repository.UserRepository;
 import com.scentstation.service.JwtService;
 import com.scentstation.service.MaintenanceTicketService;
 import org.junit.jupiter.api.Test;
+import java.util.List;
+import com.scentstation.dto.response.MaintenanceTicketResponse;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,27 @@ class MaintenanceTicketControllerSecurityTest {
     @MockitoBean JwtService jwtService;
     @MockitoBean UserRepository userRepository;
 
+    @Test void platformCanFilterByTenant() throws Exception {
+        when(service.list(eq(1L),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),any())).thenReturn(Page.empty());
+        mvc.perform(get(BASE).param("tenantId","1").with(user("admin").roles("PLATFORM_SUPER_ADMIN")))
+                .andExpect(status().isOk());
+        verify(service).list(eq(1L),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),any());
+    }
+    @Test void operationsCanLoadTechnicianOptions() throws Exception {
+        when(service.technicianOptions()).thenReturn(List.of(new MaintenanceTicketResponse.UserSummary(4L,"Scent Technician")));
+        mvc.perform(get(BASE+"/technicians").with(user("ops").roles("OPERATIONS_MANAGER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(4))
+                .andExpect(jsonPath("$.data[0].fullName").value("Scent Technician"));
+    }
+    @ParameterizedTest @ValueSource(strings={"PLATFORM_SUPER_ADMIN","BRAND_ADMIN","TECHNICIAN","INVENTORY_STAFF"})
+    void otherRolesCannotLoadTechnicianOptions(String role) throws Exception {
+        mvc.perform(get(BASE+"/technicians").with(user("u").roles(role))).andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+    }
+    @Test void anonymousTechnicianOptionsDenied() throws Exception {
+        mvc.perform(get(BASE+"/technicians")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
     @Test void anonymous401() throws Exception { mvc.perform(get(BASE)).andExpect(status().isUnauthorized()); }
     @ParameterizedTest @ValueSource(strings={"INVENTORY_STAFF"})
     void deniedReaders(String role) throws Exception {
@@ -38,7 +61,7 @@ class MaintenanceTicketControllerSecurityTest {
     }
     @ParameterizedTest @ValueSource(strings={"PLATFORM_SUPER_ADMIN","BRAND_ADMIN","OPERATIONS_MANAGER","TECHNICIAN"})
     void readers(String role) throws Exception {
-        when(service.list(isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),any())).thenReturn(Page.empty());
+        when(service.list(isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),isNull(),any())).thenReturn(Page.empty());
         mvc.perform(get(BASE).with(user("u").roles(role))).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
     }
     @Test void platformAdminCannotWrite() throws Exception {
