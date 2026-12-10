@@ -117,7 +117,6 @@ class MonitoringControllerSecurityTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "PLATFORM_SUPER_ADMIN",
             "INVENTORY_STAFF"
     })
     void unauthorizedRolesCannotAccessMonitoring(String role)
@@ -234,27 +233,35 @@ class MonitoringControllerSecurityTest {
     }
 
     @Test
-    void clientCannotOverrideTenantId()
-            throws Exception {
-
-        when(currentUserService.getCurrentTenantId())
-                .thenReturn(1L);
-
-        when(monitoringService.getOverview(1L))
-                .thenReturn(
-                        MonitoringOverviewResponse.builder()
-                                .totalMachines(1)
-                                .build()
-                );
+    void clientCannotOverrideTenantId() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
 
         mockMvc.perform(get(BASE + "/overview")
                         .param("tenantId", "999")
                         .with(user("brand1").roles("BRAND_ADMIN")))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
-        verify(monitoringService).getOverview(1L);
+        verifyNoInteractions(monitoringService);
+    }
+    @Test
+    void platformAdminCanReadSelectedTenantOnly() throws Exception {
+        when(currentUserService.isPlatformAdmin()).thenReturn(true);
+        when(monitoringService.getOverview(2L)).thenReturn(MonitoringOverviewResponse.builder().build());
+        mockMvc.perform(get(BASE + "/overview").param("tenantId", "2")
+                .with(user("admin").roles("PLATFORM_SUPER_ADMIN"))).andExpect(status().isOk());
+        mockMvc.perform(get(BASE + "/overview").with(user("admin").roles("PLATFORM_SUPER_ADMIN")))
+                .andExpect(status().isForbidden());
+        verify(monitoringService).getOverview(2L);
+        verifyNoMoreInteractions(monitoringService);
+    }
 
-        verify(monitoringService, never())
-                .getOverview(999L);
+    @Test
+    void tenantUserCannotOverrideScope() throws Exception {
+        when(currentUserService.getCurrentTenantId()).thenReturn(1L);
+        for (String path : new String[]{"/overview", "/machines/10", "/machines/10/sensor-readings", "/machines/10/device-events"}) {
+            mockMvc.perform(get(BASE + path).param("tenantId", "2")
+                    .with(user("brand").roles("BRAND_ADMIN"))).andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(monitoringService);
     }
 }

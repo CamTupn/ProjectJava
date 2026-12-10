@@ -46,6 +46,8 @@ import FragranceDetailPage from './pages/kiosk/FragranceDetailPage'
 import PaymentPage from './pages/kiosk/PaymentPage'
 import DispensingPage from './pages/kiosk/DispensingPage'
 import ResultPage from './pages/kiosk/ResultPage'
+import MonitoringPage from './pages/admin/monitoring/MonitoringPage'
+import AlertsPage from './pages/admin/alerts/AlertsPage'
 import DispensesPage from './pages/admin/dispense/DispensesPage'
 import PaymentsPage from './pages/admin/payments/PaymentsPage'
 
@@ -92,6 +94,8 @@ function App() {
           <Route path="locations" element={<LocationsPage />} />
           <Route path="products" element={<ProductsPage />} />
           <Route path="machines" element={<MachinesPage />} />
+          <Route path="monitoring" element={<MonitoringPage />} />
+          <Route path="alerts" element={<AlertsPage />} />
           <Route path="slots" element={<SlotsPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
@@ -144,6 +148,8 @@ function App() {
           <Route path="locations" element={<TenantLocationsPage />} />
           <Route path="products" element={<TenantProductsPage />} />
           <Route path="machines" element={<TenantMachinesPage />} />
+          <Route path="monitoring" element={<MonitoringPage />} />
+          <Route path="alerts" element={<AlertsPage />} />
           <Route path="slots" element={<TenantSlotsPage />} />
         </Route>
       </Route>
@@ -175,15 +181,8 @@ function App() {
             }
           />
 
-          <Route
-            path="machines"
-            element={
-              <StaffPage
-                role="OPERATIONS_MANAGER"
-                section="machines"
-              />
-            }
-          />
+          <Route path="machines" element={<MonitoringPage />} />
+          <Route path="alerts" element={<AlertsPage />} />
 
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
@@ -216,15 +215,8 @@ function App() {
             }
           />
 
-          <Route
-            path="machines"
-            element={
-              <StaffPage
-                role="TECHNICIAN"
-                section="machines"
-              />
-            }
-          />
+          <Route path="machines" element={<MonitoringPage />} />
+          <Route path="alerts" element={<AlertsPage />} />
 
           <Route path="dispenses" element={<DispensesPage />} />
 
@@ -267,6 +259,7 @@ function App() {
             }
           />
 
+          <Route path="alerts" element={<AlertsPage />} />
           <Route
             path="stock"
             element={

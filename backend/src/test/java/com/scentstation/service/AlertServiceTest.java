@@ -332,4 +332,27 @@ class AlertServiceTest {
             verify(alertRepository, never())
                             .save(any(Alert.class));
     }
+    @Test
+    void inventoryCannotResolveTechnicalAlert() {
+        Alert alert = Alert.builder().id(50L).tenantId(10L).machine(machine)
+                .type(AlertType.MACHINE_OFFLINE).status(AlertStatus.OPEN).build();
+        when(alertRepository.findByIdAndTenantIdForUpdate(50L, 10L)).thenReturn(Optional.of(alert));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> alertService.resolve(50L, 10L, 5L, java.util.Set.of("INVENTORY_STAFF")));
+        assertEquals(AlertStatus.OPEN, alert.getStatus());
+        verify(alertRepository, never()).save(any(Alert.class));
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void technicianCannotDismissAlert() {
+        Alert alert = Alert.builder().id(50L).tenantId(10L).machine(machine)
+                .type(AlertType.DEVICE_ERROR).status(AlertStatus.OPEN).build();
+        when(alertRepository.findByIdAndTenantIdForUpdate(50L, 10L)).thenReturn(Optional.of(alert));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> alertService.dismiss(50L, 10L, 5L, java.util.Set.of("TECHNICIAN")));
+        assertEquals(AlertStatus.OPEN, alert.getStatus());
+        verify(alertRepository, never()).save(any(Alert.class));
+        verifyNoInteractions(auditLogService);
+    }
 }

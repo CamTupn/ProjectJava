@@ -246,6 +246,26 @@ public class AlertService {
         return page.map(mapper::toAlertResponse);
     }
 
+    @Transactional(readOnly = true)
+    public Page<AlertResponse> searchAlerts(Long tenantId, AlertStatus status, Long machineId,
+            Long locationId, AlertType type, String severity, String search, Pageable pageable) {
+        if (severity != null && !Set.of("INFO", "WARNING", "ERROR", "CRITICAL").contains(severity)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid alert severity");
+        }
+        String term = search == null || search.isBlank() ? null : search.trim().toLowerCase(java.util.Locale.ROOT);
+        Long searchId = null;
+        if (term != null) {
+            try { searchId = Long.valueOf(term.replaceFirst("^#", "")); } catch (NumberFormatException ignored) { }
+        }
+        return alertRepository.searchAlerts(tenantId, status, machineId, locationId, type, severity,
+                term == null ? null : "%" + term + "%", searchId, pageable).map(mapper::toAlertResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.scentstation.dto.response.AlertMachineOption> machineOptions(Long tenantId) {
+        return alertRepository.alertMachineOptions(tenantId);
+    }
+
     @Transactional
     public AlertResponse acknowledge(
             Long alertId,
@@ -276,11 +296,12 @@ public class AlertService {
 
     @Transactional
     public AlertResponse resolve(
-            Long alertId,
-            Long tenantId,
-            Long userId
+            Long alertId, Long tenantId, Long userId, Set<String> roles
     ) {
         Alert alert = getAlertForTenant(alertId, tenantId);
+        if (!AlertAccessPolicy.canResolve(roles, alert.getType())) {
+            throw new org.springframework.security.access.AccessDeniedException("Cannot resolve this alert type");
+        }
 
         if (!ACTIVE_STATUSES.contains(alert.getStatus())) {
             throw new ResponseStatusException(
@@ -304,11 +325,12 @@ public class AlertService {
 
     @Transactional
     public AlertResponse dismiss(
-            Long alertId,
-            Long tenantId,
-            Long userId
+            Long alertId, Long tenantId, Long userId, Set<String> roles
     ) {
         Alert alert = getAlertForTenant(alertId, tenantId);
+        if (!AlertAccessPolicy.canDismiss(roles)) {
+            throw new org.springframework.security.access.AccessDeniedException("Only operations managers can dismiss alerts");
+        }
 
         if (!ACTIVE_STATUSES.contains(alert.getStatus())) {
             throw new ResponseStatusException(

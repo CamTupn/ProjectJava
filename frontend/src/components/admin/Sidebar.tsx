@@ -19,6 +19,8 @@ import {
   Sparkles,
   Wallet,
   Droplets,
+  BellRing,
+  Activity,
 } from 'lucide-react'
 
 const menuItems = [
@@ -32,6 +34,8 @@ const menuItems = [
   { label: 'Đơn hàng', path: '/admin/orders', icon: ShoppingCart },
   { label: 'Thanh toán', path: '/admin/payments', icon: Wallet,},
   { label: 'Lệnh xịt', path: '/admin/dispenses', icon: Droplets },
+  { label: 'Theo dõi máy', path: '/admin/monitoring', icon: Activity },
+  { label: 'Cảnh báo', path: '/admin/alerts', icon: BellRing },
 ]
 
 const navClass = (active: boolean) =>
