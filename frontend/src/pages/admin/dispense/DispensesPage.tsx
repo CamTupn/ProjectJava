@@ -23,7 +23,7 @@ export default function DispensesPage() {
 }
 function DispenseList() {
   const { user } = useAuth()
-  const { pathname } = useLocation()
+  const { pathname, search: routeQuery } = useLocation()
   const showTenant = pathname.startsWith('/admin/')
   const [language] = useManagementLanguage()
   const vi = language === 'vi'
@@ -35,7 +35,7 @@ function DispenseList() {
   const [reload, setReload] = useState(0)
   const [scope, setScope] = useState(emptyScope)
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(() => new URLSearchParams(routeQuery).get('status') === 'UNCERTAIN' ? 'UNCERTAIN' : '')
   const [kind, setKind] = useState('')
   const [page, setPage] = useState(1)
   const [params, setParams] = useSearchParams()

@@ -1,3 +1,4 @@
+import AnalyticsDashboard from '../shared/AnalyticsDashboard'
 import {
   Activity,
   Boxes,
@@ -98,6 +99,8 @@ export default function StaffPage({
   const { user } = useAuth()
   const content = roleContent[role]
   const isDashboard = section === 'dashboard'
+
+  if (isDashboard) return <AnalyticsDashboard />
 
   return (
     <div className="space-y-7">
