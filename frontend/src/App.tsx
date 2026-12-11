@@ -102,6 +102,7 @@ function App() {
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
           <Route path="dispenses" element={<DispensesPage />} />
+          <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
@@ -191,6 +192,7 @@ function App() {
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
           <Route path="dispenses" element={<DispensesPage />} />
+          <Route path="reports" element={<ReportsPage />} />
         </Route>
       </Route>
 

@@ -53,6 +53,7 @@ const staffConfigs = {
         icon: Wallet,
       },
       { label: 'Lệnh xịt', path: '/operations/dispenses', icon: Droplets },
+      { label: 'Báo cáo & Thống kê', path: '/operations/reports', icon: ClipboardList },
       { label: 'Cảnh báo', path: '/operations/alerts', icon: BellRing },
       { label: 'Bảo trì', path: '/operations/maintenance', icon: Wrench },
     ],

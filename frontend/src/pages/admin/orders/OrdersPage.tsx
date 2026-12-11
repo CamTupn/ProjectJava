@@ -64,7 +64,7 @@ function OrderList() {
     if (params.has('detail')) { const next = new URLSearchParams(params); next.delete('detail'); setParams(next, {replace:true}) }
   }
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<OrderStatus | OrderStatusGroup | 'ALL'>('ALL')
+  const [status, setStatus] = useState<OrderStatus | OrderStatusGroup | 'ALL'>(() => params.get('status') === 'REVIEW' ? 'REVIEW' : 'ALL')
   const [scope, setScope] = useState(emptyScope)
   const [page, setPage] = useState(1)
   const [reload, setReload] = useState(0)
