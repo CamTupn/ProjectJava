@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         matches = "true"
 )
 @Transactional
-class BusinessFlowIntegrationTest {
+class BusinessFlowIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private MockMvc mockMvc;

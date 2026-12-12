@@ -28,3 +28,6 @@ infra/mosquitto/log/**
 # Eclipse Paho MQTT runtime persistence
 /backend/scentstation-backend-tcp*/
 
+
+# MQTT runtime persistence
+/backend/scentstation-backend*-tcp*/

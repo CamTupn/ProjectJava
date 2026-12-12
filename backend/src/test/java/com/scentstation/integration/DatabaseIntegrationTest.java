@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
         named = "RUN_INTEGRATION_TESTS",
         matches = "true"
 )
-class DatabaseIntegrationTest {
+class DatabaseIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

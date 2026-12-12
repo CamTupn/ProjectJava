@@ -59,7 +59,7 @@ import org.springframework.web.context.WebApplicationContext;
         named = "RUN_INTEGRATION_TESTS",
         matches = "true"
 )
-class OrderWorkflowIntegrationTest {
+class OrderWorkflowIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

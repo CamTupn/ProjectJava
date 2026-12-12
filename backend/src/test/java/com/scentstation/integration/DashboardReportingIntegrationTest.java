@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named="RUN_INTEGRATION_TESTS", matches="true")
 @Transactional
-class DashboardReportingIntegrationTest {
+class DashboardReportingIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired DashboardService dashboard;
     @Autowired ReportService reports;

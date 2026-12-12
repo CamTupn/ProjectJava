@@ -11,7 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
     named = "RUN_INTEGRATION_TESTS",
     matches = "true"
 )
-class ScentstationBackendApplicationTests {
+class ScentstationBackendApplicationTests extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Test
     void contextLoads() {
