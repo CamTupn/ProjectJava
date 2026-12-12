@@ -232,7 +232,7 @@ class MachineSlotServiceTest {
     @Test
     void updateSlotDoesNotAllowCapacityBelowCurrentVolume() {
         MachineSlot slot = existingSlot("20.00");
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -252,7 +252,7 @@ class MachineSlotServiceTest {
         UpdateMachineSlotRequest request = updateRequest(2, "50.00", "10.00");
         request.setProductId(30L);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
         when(productRepository.findById(30L))
                 .thenReturn(Optional.of(slot.getProduct()));
@@ -276,7 +276,7 @@ class MachineSlotServiceTest {
     @Test
     void disableSlotRefusesToDiscardRemainingInventory() {
         MachineSlot slot = existingSlot("1.00");
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -289,7 +289,7 @@ class MachineSlotServiceTest {
     @Test
     void disableSlotSoftDisablesAnEmptySlot() {
         MachineSlot slot = existingSlot("0.00");
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
         when(machineSlotRepository.saveAndFlush(slot)).thenReturn(slot);
 
@@ -303,7 +303,7 @@ class MachineSlotServiceTest {
     void updateSlotStatusRecalculatesInventoryStatuses() {
         MachineSlot slot = existingSlot("20.00");
         slot.setStatus(MachineSlotStatus.ERROR);
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
         when(machineSlotRepository.saveAndFlush(slot)).thenReturn(slot);
 
@@ -466,7 +466,7 @@ class MachineSlotServiceTest {
 
         request.setProductId(31L);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         when(productRepository.findById(31L))
@@ -494,7 +494,7 @@ class MachineSlotServiceTest {
 
         request.setProductId(null);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -519,7 +519,7 @@ class MachineSlotServiceTest {
 
         request.setProductId(31L);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         when(productRepository.findById(31L))
@@ -565,7 +565,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = existingSlot("0.00");
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
             .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -586,7 +586,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = existingSlot("0.00");
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
             .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -679,7 +679,7 @@ class MachineSlotServiceTest {
 
         request.setProductId(30L);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         when(productRepository.findById(30L))
@@ -700,7 +700,7 @@ class MachineSlotServiceTest {
         MachineSlot slot = existingSlot("0.00");
         slot.setStatus(MachineSlotStatus.DISABLED);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -720,7 +720,7 @@ class MachineSlotServiceTest {
         MachineSlot slot = existingSlot("0.00");
         slot.setStatus(MachineSlotStatus.DISABLED);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -739,7 +739,7 @@ class MachineSlotServiceTest {
         MachineSlot slot = existingSlot("0.00");
         slot.setStatus(MachineSlotStatus.DISABLED);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         var response = service.disableSlot(40L);
@@ -755,7 +755,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = existingSlot("20.00");
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -822,7 +822,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = foreignSlot();
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -843,7 +843,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = foreignSlot();
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -861,7 +861,7 @@ class MachineSlotServiceTest {
 
         MachineSlot slot = foreignSlot();
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         assertThrows(
@@ -886,7 +886,7 @@ class MachineSlotServiceTest {
 
         request.setProductId(31L);
 
-        when(machineSlotRepository.findById(40L))
+        when(machineSlotRepository.findByIdForUpdate(40L))
                 .thenReturn(Optional.of(slot));
 
         when(productRepository.findById(31L))

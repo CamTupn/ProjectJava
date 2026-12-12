@@ -153,7 +153,7 @@ public class MachineSlotService {
             UpdateMachineSlotRequest request
     ) {
         CurrentUserPrincipal current = requireRole(CONFIGURATION_ROLES);
-        MachineSlot slot = findAccessibleSlot(id, current);
+        MachineSlot slot = findAccessibleSlotForUpdate(id, current);
         ensureNotDisabled(slot);
         ensureMachineNotDisabled(slot.getMachine());
 
@@ -203,7 +203,7 @@ public class MachineSlotService {
             String requestedStatus
     ) {
         CurrentUserPrincipal current = requireRole(STATUS_ROLES);
-        MachineSlot slot = findAccessibleSlot(id, current);
+        MachineSlot slot = findAccessibleSlotForUpdate(id, current);
         ensureNotDisabled(slot);
         ensureMachineNotDisabled(slot.getMachine());
 
@@ -242,7 +242,7 @@ public class MachineSlotService {
 
     public MachineSlotResponse disableSlot(Long id) {
         CurrentUserPrincipal current = requireRole(DELETE_ROLES);
-        MachineSlot slot = findAccessibleSlot(id, current);
+        MachineSlot slot = findAccessibleSlotForUpdate(id, current);
 
         if (slot.getStatus() == MachineSlotStatus.DISABLED) {
             return machineSlotMapper.toResponse(slot);
@@ -312,6 +312,14 @@ public class MachineSlotService {
             "Machine"
         );
         return machine;
+    }
+
+    private MachineSlot findAccessibleSlotForUpdate(Long id, CurrentUserPrincipal current) {
+        MachineSlot slot = machineSlotRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Machine slot not found with ID: " + id));
+        ensureTenantAccess(slot.getMachine().getTenantId(), current, "Machine slot");
+        ensureProductTenantMatchesMachine(slot);
+        return slot;
     }
 
     private MachineSlot findAccessibleSlot(

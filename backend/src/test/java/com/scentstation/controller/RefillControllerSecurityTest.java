@@ -68,7 +68,7 @@ class RefillControllerSecurityTest {
         if (expectedStatus == 201) {
             ArgumentCaptor<CreateRefillRequest> captor =
                     ArgumentCaptor.forClass(CreateRefillRequest.class);
-            verify(refillService).createRefill(captor.capture());
+            verify(refillService).createLegacyRefill(captor.capture());
             assertEquals(40L, captor.getValue().getSlotId());
             assertEquals(0, new BigDecimal("12.50")
                     .compareTo(captor.getValue().getVolumeMl()));
