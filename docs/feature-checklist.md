@@ -1,139 +1,126 @@
-# Checklist chức năng và mức độ xác nhận
+# Checklist chức năng và đối chiếu yêu cầu đề tài ScentStation
 
-> Mốc tài liệu: source sau merge `85d0d67`, ngày 12/12/2026. Thanh toán hiện là mô phỏng; chưa xác nhận deploy ứng dụng cloud. Các kết quả kiểm thử là kết quả do nhóm cung cấp trước khi dọn source.
+> Ngày cập nhật: 12/12/2026. Căn cứ: [đề xuất đề tài ban đầu](project-proposal.md), mục 3.2(c–g), source tích hợp tại `85d0d67` và kết quả kiểm thử sau cleanup do nhóm cung cấp.
 
-Quy ước: `[x]` có mã nguồn và/hoặc đã được nhóm kiểm thử trong lịch sử; không có nghĩa đã nghiệm thu production. Các mục cần kiểm tra sau cleanup để trống.
+Tài liệu dành cho giảng viên đánh giá chức năng và phạm vi sản phẩm. **Đã làm** = có triển khai phần mềm trong phạm vi nêu rõ; **Một phần** = chưa đáp ứng toàn bộ yêu cầu gốc; **Chưa xác nhận** = chưa có đủ căn cứ để đánh dấu hoàn thành. Không đồng nhất kiểm thử mô phỏng với nghiệm thu thiết bị vật lý. Các mã YC dưới đây tương ứng thứ tự nhóm yêu cầu trong đề xuất gốc, không phải mã ticket.
 
-## 1. Core và quản trị
-- [x] Login/logout, JWT, role guard, profile và đổi mật khẩu.
-- [x] Tenant, users, roles; địa điểm, sản phẩm, máy, khe.
-- [x] Quản lý trạng thái máy và giám sát heartbeat/telemetry.
-- [x] Dashboard, báo cáo, cảnh báo, lọc nghiệp vụ.
-- [x] Backend integration với MySQL local/cloud profile.
+## 1. Đối chiếu yêu cầu chức năng theo vai trò
 
-## 2. Kiosk, thanh toán và dispense
-- [x] Catalog từ backend, giá/lượng xịt, tìm kiếm và chi tiết.
-- [x] Tạo đơn, token, mock payment, expiry, polling.
-- [x] MQTT command/ACK/RESULT, SQLite evidence.
-- [x] NORMAL, DEVICE_ERROR, TIMEOUT_BEFORE, TIMEOUT_AFTER, OFFLINE.
-- [x] Mã hỗ trợ, không tự replay lệnh chưa rõ.
-- [x] Mock refund thất bại và UNKNOWN theo guard.
+| Mã | Yêu cầu đề tài | Chức năng đã triển khai / giới hạn | Mức đáp ứng |
+|---|---|---|---|
+| YC01.01 | Quản lý tenant và tài khoản Brand Admin | Danh sách, tạo, sửa, quản lý trạng thái tenant và tài khoản | Đã làm |
+| YC01.02 | Giám sát toàn nền tảng | Dashboard, máy, kết nối, cảnh báo, giao dịch, audit | Đã làm |
+| YC01.03 | Cấu hình toàn cục, nhà cung cấp thanh toán, chính sách thiết bị, mẫu thông báo | Chưa xác nhận giao diện cấu hình động đầy đủ | Chưa xác nhận |
+| YC01.04 | Quản lý quyền và thu hồi truy cập | RBAC, tenant isolation, quản lý trạng thái tài khoản; thu hồi phiên/thiết bị tức thời và quyền tùy biến chưa xác nhận | Một phần |
+| YC02.01 | Quản lý thông tin thương hiệu | Quản lý tenant; logo, nội dung kiosk tùy biến đầy đủ chưa xác nhận | Một phần |
+| YC02.02 | Quản lý nhân viên | Tài khoản Ops, Tech, Inventory; vai trò Viewer và quyền tùy biến chưa xác nhận | Một phần |
+| YC02.03 | Quản lý sản phẩm | Danh mục, giá, dung tích mỗi lượt, mô tả, ảnh, ghi chú hương và trạng thái | Đã làm |
+| YC02.04 | Quản lý địa điểm, máy và khe | Gán máy theo địa điểm, cấu hình sản phẩm/khe, ngưỡng tồn và trạng thái | Đã làm |
+| YC02.05 | Giám sát và báo cáo | Đơn, thanh toán, lệnh xịt, tồn kho, cảnh báo, lịch sử nạp và bảo trì | Đã làm |
+| YC02.06 | Chiến dịch, giá khuyến mãi, giờ hoạt động và cấu hình thông báo | Chưa xác nhận triển khai đầy đủ | Chưa xác nhận |
+| YC03.01 | Giám sát vận hành | Kết nối, heartbeat, trạng thái vận hành, tồn từng khe, cảnh báo | Đã làm |
+| YC03.02 | Điều khiển máy/khe | Chuyển bảo trì/hoạt động, khóa khe phục vụ nạp; quyền vô hiệu hóa tổng quát cần đối chiếu riêng | Một phần |
+| YC03.03 | Xử lý giao dịch bất thường | Đối soát, yêu cầu xác minh, phê duyệt, hoàn tiền mock; không tự xịt lại khi chưa rõ kết quả | Đã làm trong demo |
+| YC03.04 | Điều phối bảo trì | Tạo phiếu, ưu tiên, phân công kỹ thuật viên, theo dõi và nghiệm thu | Đã làm |
+| YC03.05 | Dashboard và chỉ số vận hành | Tình trạng máy, tỷ lệ xịt, báo cáo tồn/giao dịch; uptime lịch sử và thời gian xử lý đầy đủ chưa xác nhận | Một phần |
+| YC04.01 | Kỹ thuật viên nhận và xử lý phiếu | Danh sách công việc, bắt đầu, ghi nhật ký và gửi biên bản xác minh | Đã làm |
+| YC04.02 | Chẩn đoán và bằng chứng | Tra UUID trong SQLite Simulator, đối chiếu lệnh và kết quả | Đã làm trong demo |
+| YC04.03 | Bảo trì, xịt thử và kiểm tra sau sửa | Simulator có local test; chưa xác nhận quy trình diagnostic từ portal, checklist động, ảnh, linh kiện và post-test bắt buộc | Một phần |
+| YC04.04 | Trách nhiệm đóng phiếu | Tech gửi kết quả, Ops nghiệm thu; khác yêu cầu gốc giao Tech đóng phiếu | Điều chỉnh nghiệp vụ |
+| YC05.01 | Quản lý tồn theo khe | Xem lượng còn lại, ngưỡng thấp, tình trạng tồn | Đã làm |
+| YC05.02 | Nạp/thay nước hoa | Khóa khe còn nước, kiểm tra telemetry, ghi lượng nạp, người thực hiện, thời gian, lịch sử | Đã làm trong demo |
+| YC05.03 | Quản lý lô/chai/cartridge định danh, hạn dùng | Hiện theo dõi dung tích theo khe; chưa có căn cứ về quản lý từng lô/chai độc lập | Một phần |
+| YC05.04 | Điều chỉnh tồn, cảnh báo và báo cáo | Có cảnh báo thấp/hết và báo cáo tồn; điều chỉnh tổng quát, hạn dùng và báo cáo theo lô chưa xác nhận | Một phần |
+| YC06.01 | Kiosk chọn nước hoa | Catalog backend, chi tiết, giá, lượng xịt, chặn mua khe không khả dụng | Đã làm |
+| YC06.02 | Tạo đơn và thanh toán QR | Luồng tạo đơn, thanh toán mô phỏng, hết hạn và theo dõi trạng thái; chưa tích hợp QR/gateway thật | Một phần |
+| YC06.03 | Trải nghiệm xịt và kết quả | Hướng dẫn đặt tay, trạng thái đang xịt/thành công/thất bại/chưa xác định, mã hỗ trợ | Đã làm trong demo |
+| YC06.04 | QR thông tin sản phẩm và tự quay về khi không thao tác | Có nút kết thúc về danh sách; QR sản phẩm và inactivity timeout chưa xác nhận | Một phần |
 
-## 3. Vận hành và kho
-- [x] Brand giám sát/yêu cầu xác minh; Ops tạo phiếu thường và xác minh, phân công/duyệt.
-- [x] Tech nhận việc, ghi log/biên bản; Ops nghiệm thu.
-- [x] Work inbox theo role/tenant, polling và deep link.
-- [x] Khóa khe refill dùng DISABLED + audit; nạp khe rỗng và khe còn nước.
-- [x] Telemetry xác minh, lịch sử refill, cảnh báo EMPTY/LOW_STOCK.
-- [x] Phục hồi khe an toàn, giữ lịch sử UNCERTAIN khi chưa đủ bằng chứng.
+## 2. Đối chiếu các nhóm nghiệp vụ hệ thống (YC07–YC17)
 
-## 4. Release gates
-- [x] Backend baseline 1131/1131, simulator 30/30, frontend build/lint pass (trước cleanup).
-- [x] Merge tích hợp vào main, commit 85d0d67.
-- [ ] Review patch cleanup, chạy regression và UAT lại.
-- [ ] Xác nhận tài liệu với nhóm, kiểm tra RBAC chi tiết và legacy API.
-- [ ] Kiểm tra secret/seed, TLS, CORS/rate-limit, test endpoint trước public.
-- [ ] Deploy staging Backend/Frontend/MQTT, smoke test.
-- [ ] Gateway thật, refund thật, hardware thật nếu mở rộng production.
+| Mã | Yêu cầu đề tài | Kết quả hiện tại | Mức đáp ứng |
+|---|---|---|---|
+| YC07 | Tài khoản, xác thực, cách ly tenant và kiểm soát quyền | JWT, role guard, quản lý user, kiểm tra tenant ở backend, audit; quyền chi tiết theo địa điểm/máy và thu hồi phiên chưa xác nhận đầy đủ | Một phần |
+| YC08 | Quản lý máy và khe | Định danh máy, liên kết tenant/location, sản phẩm/khe, ngưỡng, trạng thái và heartbeat; firmware/config version, lịch sử di dời và cartridge riêng chưa xác nhận | Một phần |
+| YC09 | Đơn hàng và thanh toán | Tạo đơn, giá từ backend, expiry, mock payment, chống xử lý lặp, tra cứu, hoàn mock; webhook và đối soát với nhà cung cấp thật chưa có | Một phần |
+| YC10 | Điều khiển xịt an toàn | UUID command, MQTT ACK/RESULT, chống lặp, kiểm tra khe và trạng thái, REVIEW/UNCERTAIN; chữ ký lệnh và an toàn phần cứng chưa xác nhận đầy đủ | Một phần |
+| YC11 | IoT monitoring | Heartbeat, telemetry, device event, MQTT ACL, simulator lưu bằng chứng SQLite; đồng bộ toàn bộ sự kiện offline, firmware và remote config chưa xác nhận | Một phần |
+| YC12 | Tồn kho | Trừ theo kết quả xác nhận, ngưỡng thấp/hết, refill có telemetry, lịch sử; lô, hạn dùng, hao hụt bất thường và diagnostic ledger đầy đủ chưa xác nhận | Một phần |
+| YC13 | Cảnh báo/thông báo | Offline, low stock, empty, device error; work inbox theo vai trò, tiếp nhận/xử lý; kênh ngoài, escalation SLA, tự tạo phiếu theo cấu hình chưa xác nhận | Một phần |
+| YC14 | Bảo trì | Tạo, phân công, nhật ký, xác minh, nghiệm thu; checklist động, chi phí, ảnh, thay linh kiện và bắt buộc post-test chưa xác nhận | Một phần |
+| YC15 | Dashboard/report | Thống kê giao dịch, kết quả xịt, tồn kho, bộ lọc và phạm vi role; tiền mock tách doanh thu thật; định dạng export và chỉ số SLA đầy đủ cần review riêng | Một phần |
+| YC16 | Audit và traceability | Audit log, liên kết đơn–payment–command–biên bản–refund; chưa xác nhận mọi trường before/after và mọi sự kiện đề bài | Một phần |
+| YC17 | Business rules | Chặn mua khi máy/khe không khả dụng, backend xác nhận thanh toán, chống xịt lặp, bảo toàn UNCERTAIN, tenant isolation; quy tắc cửa/leak/post-test vật lý chưa nghiệm thu | Một phần |
 
-## 5. Traceability
-Chi tiết yêu cầu FR trong SRS; quyền trong module-core-security; ca kiểm thử U01–U21 trong uat-plan; kết quả baseline trong testing-document. Không coi mục có code là bằng chứng mọi nhánh đều đã chạy.
+## 3. Checklist chức năng đã thực hiện để demo
 
+### Quản trị và bảo mật
+- [x] Đăng nhập, đăng xuất, JWT và điều hướng theo vai trò.
+- [x] Quản lý thương hiệu, người dùng, địa điểm, sản phẩm, máy và khe.
+- [x] Phân quyền backend và cách ly dữ liệu tenant.
+- [x] Giao diện quản trị và tra cứu audit log.
 
-## 6. Checklist theo module (review từng mục)
+### Kiosk và IoT
+- [x] Catalog thực từ backend; tạo đơn, thanh toán mock, theo dõi kết quả.
+- [x] MQTT command/ACK/RESULT, heartbeat, telemetry và bằng chứng SQLite.
+- [x] NORMAL: xịt mô phỏng thành công, trừ tồn đúng lượng.
+- [x] DEVICE_ERROR: thất bại, không trừ tồn, hoàn mock khi đủ điều kiện (đơn #10).
+- [x] TIMEOUT_BEFORE_DISPENSE: xác minh chưa xịt và hoàn mock (đơn #11).
+- [x] TIMEOUT_AFTER_DISPENSE: xác minh đã xịt, hoàn thành không xịt lại (đơn #12, #13).
+- [x] OFFLINE: không dùng kết quả cũ, phục hồi khe và hoàn hỗ trợ mock, command vẫn UNCERTAIN (đơn #14).
+- [x] EXPIRED: không tạo payment/command trong ca đã test (đơn #15).
+- [x] EMPTY: khe Lavender ID 23 hết nước, chặn mua, phát cảnh báo #29.
 
-### FR-01 — Xác thực và tài khoản
-- [x] Có thành phần triển khai trong snapshot: AuthController, AuthorizationTestController, UserController, AuthService, JwtService, PasswordService, ProfileService, UserService.
-- [ ] Nghiệm thu luồng chính: Kiểm tra tài khoản và mật khẩu; phát token; tải thông tin người dùng; điều hướng đúng role.
-- [ ] Nghiệm thu ngoại lệ: Sai mật khẩu, token hết hạn, tài khoản bị khóa hoặc quyền không phù hợp: từ chối; không cấp quyền từ dữ liệu client.
-- [ ] Xác nhận quy tắc: Không trả password hash; kiểm tra tenant khi thao tác user.
+### Vận hành và kho
+- [x] Brand giám sát đơn lỗi, yêu cầu xác minh từ đơn.
+- [x] Ops chủ động xử lý sự cố, tạo phiếu, phân công Tech, duyệt và nghiệm thu.
+- [x] Tech nhận thông báo công việc, tra bằng chứng và gửi biên bản.
+- [x] Thông báo công việc theo vai trò, tự làm mới và mở chi tiết.
+- [x] Inventory nhận cảnh báo kho, nạp khe rỗng và khóa riêng khe còn nước.
+- [x] Brand/Ops/Inventory có luồng refill; khóa sử dụng DISABLED + audit, không thêm trạng thái DB.
+- [x] Đối chiếu telemetry mới, ghi lịch sử refill và mở bán lại khi đủ điều kiện.
+- [x] Dashboard, thống kê và báo cáo theo phạm vi truy cập.
 
-### FR-02 — Quản trị thương hiệu
-- [x] Có thành phần triển khai trong snapshot: TenantController, UserController, TenantService, UserService.
-- [ ] Nghiệm thu luồng chính: Chọn phạm vi; kiểm tra dữ liệu; lưu; tải lại danh sách.
-- [ ] Nghiệm thu ngoại lệ: Trùng mã hoặc tài khoản, tenant ngoài phạm vi: từ chối.
-- [ ] Xác nhận quy tắc: Tenant là ranh giới dữ liệu; không cấp quyền platform tùy ý.
+Các mục trên mô tả chức năng có triển khai; mã đơn/cảnh báo là bằng chứng demo lịch sử, không phải dữ liệu bắt buộc tồn tại khi cài mới. Chỉ các ca có bằng chứng cụ thể mới được xem là đã quan sát E2E; kết quả regression không thay thế nghiệm thu thủ công mọi nhánh.
 
-### FR-03 — Danh mục và thiết bị
-- [x] Có thành phần triển khai trong snapshot: LocationController, MachineController, MachineSlotController, ProductController, LocationService, MachineService, MachineSlotService, ProductService.
-- [ ] Nghiệm thu luồng chính: Kiểm tra liên kết tenant; xác thực giá và dung tích; lưu cấu hình; kiểm tra danh sách.
-- [ ] Nghiệm thu ngoại lệ: Sản phẩm/địa điểm đang dùng hoặc dữ liệu không hợp lệ: từ chối thao tác không an toàn.
-- [ ] Xác nhận quy tắc: Số khe hiển thị khác khóa chính slot ID; không dùng trạng thái vận hành thay heartbeat.
+## 4. Yêu cầu phi chức năng (mục 3.2d)
 
-### FR-04 — Kiosk catalog
-- [x] Có thành phần triển khai trong snapshot: KioskController, KioskCatalogService.
-- [ ] Nghiệm thu luồng chính: Tải catalog; chọn sản phẩm; kiểm tra trạng thái; hiển thị giá từ server.
-- [ ] Nghiệm thu ngoại lệ: Máy offline hoặc khe hết/khóa: chặn mua.
-- [ ] Xác nhận quy tắc: Không tin giá từ client; không dùng mock catalog thay backend.
+| Yêu cầu | Kết quả | Mức đáp ứng |
+|---|---|---|
+| Performance | Có polling/telemetry, chưa benchmark độ trễ hoặc tải | Một phần |
+| Availability | Chặn mua khi không khả dụng; chưa đo SLA/HA | Một phần |
+| Security | JWT, RBAC, tenant isolation, MQTT ACL, audit; TLS toàn tuyến và signed command production chưa nghiệm thu | Một phần |
+| Reliability | Idempotency, xử lý timeout, không tự phát lại, regression PASS; chưa thử phần cứng thật | Một phần |
+| Scalability | Kiến trúc multi-tenant và nhiều máy/khe; chưa load test | Một phần |
+| Usability | Giao diện VI/EN, luồng lỗi và hướng dẫn; accessibility chưa đánh giá chính thức | Một phần |
+| Maintainability & Safety | Module, test, tài liệu, quy tắc chặn bán; an toàn cơ điện thực tế chưa nghiệm thu | Một phần |
 
-### FR-05 — Tạo đơn và hết hạn
-- [x] Có thành phần triển khai trong snapshot: OrderController, OrderEventHandler, OrderExpiryJob, OrderIncidentClassifier, OrderReconciliationService, OrderRecoveryJob, OrderService.
-- [ ] Nghiệm thu luồng chính: Kiểm tra khe; tạo đơn; trả token; poll đến trạng thái kết thúc.
-- [ ] Nghiệm thu ngoại lệ: Đơn cạnh tranh, thiếu tồn kho, hết hạn: từ chối hoặc hiển thị trạng thái thích hợp.
-- [ ] Xác nhận quy tắc: Không phát lệnh xịt cho đơn chưa được xác nhận thanh toán.
+## 5. Sản phẩm bàn giao theo mục 3.2(f)
 
-### FR-06 — Thanh toán mô phỏng
-- [x] Có thành phần triển khai trong snapshot: MockPaymentController, PaymentController, PaymentService.
-- [ ] Nghiệm thu luồng chính: Xác thực phiên và cấu hình demo; xử lý giao dịch; cập nhật trạng thái; theo dõi lệnh.
-- [ ] Nghiệm thu ngoại lệ: Sai token, callback trùng, hết hạn hoặc sai số tiền: xử lý theo guard.
-- [ ] Xác nhận quy tắc: Không chuyển tiền thật; không tính giao dịch mock là doanh thu thật.
+| Sản phẩm kỳ vọng | Kết quả hiện tại |
+|---|---|
+| Kiosk vật lý tối thiểu 4 khe độc lập | Simulator đã minh họa 4 khe; chưa xác nhận prototype vật lý |
+| Kiosk cảm ứng, QR payment và trạng thái xịt | Web kiosk và thanh toán mock; chưa xác nhận touchscreen/QR thật |
+| Backend, auth, multi-tenant, payment | Có backend; payment mock |
+| IoT gateway | MQTT/telemetry/command/alerts; remote config đầy đủ chưa xác nhận |
+| Inventory/cartridge/refill | Tồn theo khe, refill, cảnh báo; chưa quản lý vòng đời từng chai/lô đầy đủ |
+| Operations/maintenance | Có luồng phiếu và xác minh; checklist động chưa xác nhận |
+| Reconciliation/report/notification/audit | Có phần mềm triển khai |
+| Source, test, deployment, user guide, technical docs | Source, test và tài liệu đã có; full cloud deployment chưa xác nhận |
 
-### FR-08 — Điều khiển xịt
-- [x] Có thành phần triển khai trong snapshot: DispenseController, DispenseDispatchWorker, DispenseEventHandler, DispenseReconciliationService, DispenseService, DispenseTimeoutJob, OrderEventHandler.
-- [ ] Nghiệm thu luồng chính: Ghi command; dispatch MQTT; nhận ACK/RESULT; xử lý kết quả; cập nhật đơn.
-- [ ] Nghiệm thu ngoại lệ: Timeout/mất kết nối: giữ UNCERTAIN khi chưa rõ; không tự phát lệnh mới.
-- [ ] Xác nhận quy tắc: Kiểm tra định danh, chống xử lý trùng, không trừ kho hai lần.
+## 6. Kết quả kiểm thử cuối sau cleanup
 
-### FR-09 — Giám sát và cảnh báo
-- [x] Có thành phần triển khai trong snapshot: AlertController, MonitoringController, AlertAccessPolicy, AlertService, MonitoringService, StockAlertService.
-- [ ] Nghiệm thu luồng chính: Nhận MQTT; lưu dữ liệu; đánh giá offline/tồn kho; hiển thị việc cần xử lý.
-- [ ] Nghiệm thu ngoại lệ: Telemetry cũ hoặc sai identity: không dùng làm bằng chứng mới.
-- [ ] Xác nhận quy tắc: Tồn kho ghi sổ và cảm biến là hai nguồn cần đối chiếu.
+| Thành phần | Kết quả ngày 12/12/2026 |
+|---|---|
+| Backend (unit, integration, MQTT) | 1.131/1.131 PASS, 0 failures, 0 errors, 0 skipped |
+| IoT Simulator | 30/30 PASS, 0 failures, 0 errors, 0 skipped |
+| Tổng test tự động | 1.161/1.161 PASS |
+| Frontend | ESLint và production build PASS, exit code 0 |
+| Database | Schema 21 bảng; test dùng MySQL Testcontainers tạm |
+| Giới hạn | Bundle frontend còn cảnh báo; chưa xác nhận full cloud deployment, gateway thật và thiết bị vật lý |
 
-### FR-10 — Đối soát
-- [x] Có thành phần triển khai trong snapshot: ReconciliationController, DispenseReconciliationService, OrderIncidentClassifier, OrderReconciliationService, ReconciliationQueryService.
-- [ ] Nghiệm thu luồng chính: Mở sự cố; tra dữ liệu; kiểm tra bằng chứng; xử lý theo trạng thái.
-- [ ] Nghiệm thu ngoại lệ: Thiếu bằng chứng: giữ REVIEW/UNCERTAIN; không khẳng định thất bại vì timeout.
-- [ ] Xác nhận quy tắc: Không xịt lại để xử lý sự cố cũ.
+## 7. Hướng dẫn kiểm tra
 
-### FR-11 — Xác minh kỹ thuật
-- [x] Có thành phần triển khai trong snapshot: TechnicalVerificationController, VerificationRequestController, TechnicalVerificationApprovalService, TechnicalVerificationQueryService, TechnicalVerificationService, VerificationRequestService.
-- [ ] Nghiệm thu luồng chính: Yêu cầu; phân công; tra UUID; gửi biên bản; duyệt hoặc từ chối.
-- [ ] Nghiệm thu ngoại lệ: Không có local record: ghi UNKNOWN nếu chưa đủ bằng chứng; không dùng Last Result cũ.
-- [ ] Xác nhận quy tắc: Tech không tự hoàn tiền; quyết định phải có audit.
+Xem [hướng dẫn chạy](run-guide.md), [hướng dẫn người dùng](user-manual.md), [luồng nghiệp vụ](business-workflows.md), [UAT](uat-plan.md), [kết quả kiểm thử](testing-document.md), [SRS](software-requirement-specifications.md) và [thiết kế chi tiết](detail-design.md). Demo theo thứ tự: Platform → Brand → Ops → Tech → Inventory → Kiosk; dùng Simulator để tạo sự cố, kiểm tra trạng thái backend và MySQL. Không chuyển tiền thật trong demo.
 
-### FR-12 — Hoàn tiền hỗ trợ
-- [x] Có thành phần triển khai trong snapshot: PaymentController, OrderReconciliationService, PaymentService, TechnicalVerificationApprovalService.
-- [ ] Nghiệm thu luồng chính: Kiểm tra trạng thái và điều kiện; ghi hoàn mock; giữ kết quả vật lý chưa xác định.
-- [ ] Nghiệm thu ngoại lệ: Không đủ điều kiện: không thay đổi tài chính.
-- [ ] Xác nhận quy tắc: Không gọi gateway thật; không tự đổi UNCERTAIN thành FAILED.
-
-### FR-13 — Phục hồi khe
-- [x] Có thành phần triển khai trong snapshot: SlotRecoveryController, SlotRecoveryService.
-- [ ] Nghiệm thu luồng chính: Đưa máy bảo trì; kiểm tra an toàn; đối chiếu dung tích; ghi phục hồi.
-- [ ] Nghiệm thu ngoại lệ: Máy offline, thiếu bằng chứng an toàn hoặc tồn lệch: giữ khóa.
-- [ ] Xác nhận quy tắc: Không phát lại lệnh cũ; phục hồi không tự hoàn tiền.
-
-### FR-14 — Nạp nước hoa có xác minh
-- [x] Có thành phần triển khai trong snapshot: InventoryController, RefillController, VerifiedRefillController, InventoryService, RefillService, VerifiedRefillService.
-- [ ] Nghiệm thu luồng chính: Khóa khe còn nước; nạp thực tế; lấy telemetry mới; xác nhận; ghi sổ và mở bán.
-- [ ] Nghiệm thu ngoại lệ: Telemetry cũ/lệch, vượt sức chứa, đơn đang chạy hoặc request timeout: không tự nạp lại.
-- [ ] Xác nhận quy tắc: DISABLED + audit marker; khe EMPTY đã chặn bán; hủy khóa chỉ khi chưa nạp và có bằng chứng phù hợp.
-
-### FR-15 — Bảo trì
-- [x] Có thành phần triển khai trong snapshot: MaintenanceTicketController, MaintenanceTicketService.
-- [ ] Nghiệm thu luồng chính: Ops tạo/phân công; Tech thực hiện và ghi log; Ops nghiệm thu.
-- [ ] Nghiệm thu ngoại lệ: Sai người hoặc trạng thái không cho phép: từ chối.
-- [ ] Xác nhận quy tắc: Không tạo phiếu kỹ thuật chỉ vì lỗi thanh toán.
-
-### FR-16 — Việc cần xử lý
-- [x] Có thành phần triển khai trong snapshot: WorkInboxController.
-- [ ] Nghiệm thu luồng chính: Tải danh sách; mở liên kết; xử lý; làm mới.
-- [ ] Nghiệm thu ngoại lệ: Việc không còn đủ điều kiện biến mất sau refresh.
-- [ ] Xác nhận quy tắc: Không phải lịch sử notification đã đọc; polling mỗi phút.
-
-### FR-17 — Dashboard và báo cáo
-- [x] Có thành phần triển khai trong snapshot: DashboardController, ReportController, AnalyticsScopeService, DashboardService, ReportService.
-- [ ] Nghiệm thu luồng chính: Chọn bộ lọc; truy vấn; xem số liệu; đối chiếu giao dịch.
-- [ ] Nghiệm thu ngoại lệ: Phạm vi sai hoặc bộ lọc không hợp lệ: từ chối/hiển thị phù hợp.
-- [ ] Xác nhận quy tắc: Phân biệt tiền mock, đơn hoàn tiền và doanh thu thật.
+**Kết luận:** phiên bản hiện tại có nền tảng phần mềm tích hợp và các luồng nghiệp vụ mô phỏng đã kiểm thử. Không tuyên bố đáp ứng 100% đề xuất gốc; các mục một phần/chưa xác nhận cần được thống nhất phạm vi với giảng viên.
