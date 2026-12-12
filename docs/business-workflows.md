@@ -55,7 +55,7 @@ sequenceDiagram
  B->>D: Đối chiếu ledger, telemetry, command
  O->>B: Ghi nhận phục hồi nếu an toàn
  O->>B: Duyệt hoàn tiền hỗ trợ
- B->>D: Ghi REFUNDED và audit; giữ UNCERTAIN
+ B->>D: Ghi REFUNDED và audit, giữ UNCERTAIN
  B-->>O: Kết quả
 ```
 ## 7. Sequence — nạp khe còn nước
@@ -66,7 +66,7 @@ sequenceDiagram
  participant D as MySQL
  participant I as Thiết bị
  N->>B: Khóa khe nạp
- B->>D: Kiểm tra giao dịch; DISABLED + audit
+ B->>D: Kiểm tra giao dịch, DISABLED + audit
  N->>I: Bổ sung đúng lượng thực tế
  I-->>B: Telemetry mới
  N->>B: Đọc evidence
