@@ -1,579 +1,422 @@
-# SCENTSTATION — DETAILED DESIGN DOCUMENT (THIẾT KẾ CHI TIẾT)
+# TÀI LIỆU THIẾT KẾ CHI TIẾT — SCENTSTATION
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Dự án | ScentStation — Nền tảng IoT đa thương hiệu cho máy trải nghiệm nước hoa |
-| Loại tài liệu | Software Detailed Design (SDD) |
-| Phiên bản | 1.0 — bản thiết kế phục vụ Sprint 4–5 |
-| Nguồn chuẩn | `docs/software-requirement-specification.md`, `docs/architecture/system-architecture.md`, `docs/api/api-specification.md`, `docs/database/data-dictionary.md`, `database/schema.sql`, source backend trong `ProjectJava(1).zip` |
-| Hiện trạng | TASK-014–017: đã có code trong bản ZIP; TASK-018–020: đã giao, chờ merge/đối chiếu; TASK-021–027: thiết kế, chưa xác nhận triển khai |
-| Database hiện hành | MySQL `scentstation`; Supabase PostgreSQL là **phương án dự kiến**, chưa triển khai |
+| Phiên bản | 2.0 — 12/12/2026 |
+| Cơ sở | ScentStation-Final-Source.zip; baseline 85d0d67 theo lịch sử nhóm |
+| Trạng thái | Bản bàn giao chờ review |
 
-> **Nguyên tắc đọc:** **[HIỆN CÓ]** = kiểm tra được trong ZIP; **[ĐANG TRIỂN KHAI]** = đã giao task, chưa có trong bản source kiểm tra; **[THIẾT KẾ]** = đặc tả dự kiến, chưa xác nhận có code; **[CẦN CHỐT]** = còn bất đồng hoặc thiếu hợp đồng kỹ thuật. Không xem mô tả thiết kế là bằng chứng đã hoàn thành.
+## 1. Phạm vi và quy ước
 
-## 1. Mục đích, phạm vi và liên kết tài liệu
+Tài liệu mô tả thiết kế hiện hành, không đặc tả phần cứng thật hay gateway thật chưa nghiệm thu. Đọc cùng [SRS](software-requirement-specifications.md), [API](api-documentation.md), [database](database-design.md). Các chữ ký được trích tự động từ khai báo Java; không phải Javadoc đầy đủ.
 
-Tài liệu chuyển các yêu cầu nghiệp vụ SRS thành thiết kế thành phần, mô hình lớp, giao dịch, điều kiện tiên quyết, thuật toán xử lý, quy tắc an toàn và kế hoạch kiểm thử. Phạm vi gồm quản trị đa tenant, quản lý địa điểm/sản phẩm/máy/khe, đơn hàng, thanh toán, điều khiển phun, MQTT, tồn kho, cảnh báo/bảo trì, báo cáo, audit và giao diện. Đây là tài liệu **thiết kế**, không thay thế hợp đồng HTTP chi tiết tại `docs/api/api-specification.md` hay cấu trúc cột tại `docs/database/data-dictionary.md`.
-
-Các nguồn tham chiếu nội bộ:
-- `docs/project-brief-scentStation.md`: bối cảnh và mục tiêu.
-- `docs/software-requirement-specification.md`: yêu cầu có mã `SRS-*`.
-- `docs/architecture/system-architecture.md`: kiến trúc và quyết định công nghệ.
-- `docs/api/api-specification.md`: API contract phiên bản hiện có.
-- `docs/database/data-dictionary.md`, `docs/database/ERD.drawio`, `database/schema.sql`: dữ liệu và ràng buộc.
-- `docs/diagrams/payment-dispensing-activity.drawio` và `payment-dispensing-sequence.drawio`: luồng nghiệp vụ.
-- `iot/protocol/mqtt-message-contract.md` (nếu có trong nhánh triển khai): hợp đồng thiết bị.
-
-## 2. Kiến trúc thực thi và phân tầng
-
-### 2.1 Công nghệ và phạm vi chạy
-
-- **[HIỆN CÓ]** Backend Java 21, Spring Boot 4.1.2, Maven Wrapper, Spring Security/JWT, Spring Data JPA/Hibernate; REST `/api/v1`; MySQL; `spring.jpa.hibernate.ddl-auto=validate`.
-- **[THIẾT KẾ]** React + TypeScript cho Kiosk UI và Admin Portal; MQTT broker Eclipse Mosquitto + simulator trước phần cứng thực; payment mock/sandbox.
-- **[CẦN CHỐT]** Tài liệu kiến trúc có nhắc Flyway và Docker Compose như hướng dự kiến; không mặc định các thành phần này đã được cấu hình trong source.
-
-```mermaid
-flowchart LR
-  A[Admin Portal / Kiosk UI] -->|HTTPS REST + JWT| B[Spring Boot API]
-  B --> C[Controller / DTO / Validation]
-  C --> D[Service / RBAC / Tenant scope]
-  D --> E[Repository / JPA]
-  E --> F[(MySQL scentstation)]
-  D --> G[Payment adapter]
-  D --> H[MQTT adapter]
-  H --> I[MQTT broker]
-  I --> J[Device / Simulator]
-  J -->|ACK / telemetry| I
-```
-
-### 2.2 Phân tầng và trách nhiệm
-
-| Tầng | Trách nhiệm | Không được làm |
-|---|---|---|
-| Controller | Định tuyến, validate request, trả response/status | Viết SQL, tin `tenantId` do client tự khai |
-| DTO request/response | Contract, Bean Validation, ẩn dữ liệu nội bộ | Trả mật khẩu hash, JWT secret, internal device credential |
-| Mapper | Chuyển Entity ↔ DTO | Quyết định quyền hoặc thay đổi trạng thái nghiệp vụ |
-| Service | Transaction, RBAC, tenant isolation, trạng thái, idempotency | Bỏ qua kiểm tra quyền vì Controller đã chặn |
-| Repository | Query theo tenant và liên kết, khóa khi cần | Trả bản ghi tenant khác để Service vô tình sử dụng |
-| Integration adapter | Giao tiếp payment/MQTT, chuẩn hóa lỗi và retry | Tự quyết định kết quả phun hoặc trừ tồn kho |
-| Exception/Response | Mã lỗi nhất quán, che chi tiết nhạy cảm | Lộ stack trace, secret hoặc dữ liệu tenant khác |
-
-**Quy tắc giao dịch:** transaction database bao bọc một lần chuyển trạng thái nhất quán; không giữ transaction mở khi chờ HTTP/MQTT bên ngoài. Dùng outbox/queue hoặc cơ chế phát lệnh sau commit khi triển khai tích hợp; quyết định cụ thể phải được chốt trước TASK-023/025.
-
-### 2.3 Cấu trúc package
-
-**[HIỆN CÓ]** `com.scentstation.controller`, `service`, `repository`, `entity`, `mapper`, `dto.request`, `dto.response`, `config`, `filter`, `common.security`, `common.response`, `exception`. Các task mới tiếp tục cấu trúc này; không bắt buộc đổi sang module-by-feature giữa Sprint 4.
-
-```text
-backend/src/main/java/com/scentstation/
-├── controller/           # REST endpoints
-├── service/              # business use cases
-├── repository/           # JPA queries
-├── entity/               # persistence mapping
-├── dto/request/          # input + validation
-├── dto/response/         # output
-├── mapper/               # entity to DTO
-├── common/security/      # current principal and tenant scope
-├── common/response/      # API envelope
-├── config/               # Spring Security, password encoder
-├── filter/               # JWT authentication
-└── exception/            # exception handling
-```
-
-## 3. Thiết kế bảo mật và tenant isolation — TASK-014–017 [HIỆN CÓ]
-
-### 3.1 Đăng nhập và xác thực
-
-`AuthController` → `AuthService` → `UserRepository`/`RoleRepository` → `JwtService`. Mật khẩu so khớp qua `PasswordEncoder`; JWT được xác thực tại `JwtAuthenticationFilter`; `SecurityConfig` quy định truy cập HTTP và method security. JWT chỉ cung cấp danh tính/claims; quyền thao tác phải được kiểm tra ở Service với trạng thái user/role phù hợp.
-
-### 3.2 Tenant scope
-
-`CurrentUserService` trả `CurrentUserPrincipal` (userId, tenantId, quyền). `PLATFORM_SUPER_ADMIN` có phạm vi hệ thống; các role tenant chỉ được thao tác trên tenant của mình. Với đối tượng con (Slot, Order, Payment, Event), phải truy vết tenant thông qua quan hệ chủ sở hữu; không chỉ tin ID trong URL. Khi ID không thuộc phạm vi, phản hồi 404/403 theo chính sách API thống nhất, tránh tiết lộ dữ liệu.
-
-**Mẫu thuật toán truy cập:**
-1. Lấy principal từ SecurityContext, từ chối anonymous.
-2. Xác định tenant scope từ principal, không từ request body của Brand Admin.
-3. Query đối tượng theo `id` **và** scope hoặc load và kiểm tra scope trước khi sử dụng.
-4. Kiểm tra quyền thao tác (đọc/tạo/sửa/vô hiệu hóa).
-5. Validate trạng thái, tham chiếu, trùng mã, ràng buộc lịch sử.
-6. Lưu trong transaction, trả DTO không chứa dữ liệu nhạy cảm.
-
-### 3.3 Thiết kế User/Tenant hiện hữu
-
-`UserController`/`UserService`/`UserRepository`/`UserMapper`, `TenantController`/`TenantService`/`TenantRepository`/`TenantMapper` đã xuất hiện trong ZIP. Ví dụ `UserService.getAllUsers()` truy vấn tất cả nếu là super admin, còn tenant user gọi `findAllByTenant_Id(current.tenantId())`. `updateUser()` kiểm tra quyền, email trùng và chỉ cập nhật trường cho phép. `updateUserStatus()` dùng `ACTIVE`, `LOCKED`, `INACTIVE` và ngăn tự khóa tài khoản. Không đưa quyền thay role/tenant tùy ý vào DTO cập nhật thông thường.
-
-### 3.4 Ma trận quyền thiết kế
-
-| Module | PLATFORM_SUPER_ADMIN | BRAND_ADMIN | OPERATIONS_MANAGER | TECHNICIAN | INVENTORY_STAFF |
-|---|---|---|---|---|---|
-| Tenant/User | Hệ thống | Trong tenant, theo quyền | Theo quyền được cấp | Không mặc định quản trị | Không mặc định quản trị |
-| Location/Product | Hệ thống | CRUD trong tenant | Theo quyền được cấp | Không mặc định CRUD | Không mặc định CRUD |
-| Machine | Hệ thống | Quản lý tenant | Xem/vận hành được cấp | Xem/kỹ thuật được cấp | Không mặc định CRUD |
-| Machine Slot | Hệ thống | Quản lý tenant | Theo quyền | Kỹ thuật theo quyền | Tồn kho theo quyền |
-| Payment/Order | Quản trị hệ thống | Theo tenant | Theo quyền | Không tự cấp quyền thanh toán | Không tự cấp quyền thanh toán |
-| Refill/Inventory | Quản trị hệ thống | Theo tenant | Theo quyền | Theo quyền kỹ thuật | Theo quyền tồn kho |
-
-**[CẦN CHỐT]** Đây là ma trận nguyên tắc từ task/SRS, không thay thế cấu hình `@PreAuthorize` cụ thể. Kiểm thử role × tenant × operation là bắt buộc.
-
-## 4. Thiết kế dữ liệu và tính toàn vẹn
-
-### 4.1 Nguồn chuẩn schema
-
-Schema MySQL hiện tại có **21 bảng**, dùng khóa ngoại và CHECK/UNIQUE. Không đổi tên bảng hoặc cột trong tài liệu để “cho đẹp”; khi tạo Entity phải đối chiếu chính xác `database/schema.sql`. Các bảng chính:
-
-- `tenants`
-- `users`
-- `roles`
-- `user_roles`
-- `locations`
-- `products`
-- `machines`
-- `machine_slots`
-- `orders`
-- `payments`
-- `dispense_commands`
-- `dispense_executions`
-- `refills`
-- `inventory_transactions`
-- `sensor_readings`
-- `device_events`
-- `alerts`
-- `maintenance_tickets`
-- `maintenance_logs`
-- `audit_logs`
-- `notifications`
+## 2. Cấu trúc package
 
 
-### 4.2 Các ràng buộc xuyên module
+### `common`
 
-- `products`: SKU duy nhất trong tenant (`tenant_id, sku`); giá ≥ 0; lượng ml mỗi lần phun > 0.
-- `machines`: `machine_code`, `serial_number`, `device_identity` duy nhất; Location phải cùng tenant.
-- `machine_slots`: `slot_number` duy nhất trong machine; product cùng tenant với machine; `0 ≤ currentVolumeMl ≤ capacityMl`.
-- `orders`: tham chiếu machine, slot, product hợp lệ; snapshot dữ liệu giao dịch cần giữ ổn định sau thay đổi catalog.
-- `payments`: `payment_ref` và định danh giao dịch gateway không được xử lý trùng.
-- `dispense_commands`: token lệnh duy nhất, một lệnh tương ứng một order theo UNIQUE trong schema hiện hành.
-- `dispense_executions`: một execution theo `command_id` theo UNIQUE trong schema hiện hành.
-- `inventory_transactions`: lưu chứng từ biến động; không sửa/xóa lịch sử để “sửa tồn”.
+- [`ApiResponse`](../backend/src/main/java/com/scentstation/common/response/ApiResponse.java)
+- [`CurrentUserPrincipal`](../backend/src/main/java/com/scentstation/common/security/CurrentUserPrincipal.java)
+- [`CurrentUserService`](../backend/src/main/java/com/scentstation/common/security/CurrentUserService.java)
 
-**Không dùng `ddl-auto=create/update`**. Chỉ dùng `validate` và migration có review. Không sửa `schema.sql`/`seed.sql` trong nhánh chức năng khi chưa được trưởng nhóm duyệt.
 
-## 5. Location Management — TASK-018 [HIỆN CÓ — CHƯA CÓ TEST RIÊNG TRONG SNAPSHOT]
+### `config`
 
-**Luồng lớp:** `LocationController` → `LocationService` → `LocationRepository` → `locations`; `LocationMapper`, `CreateLocationRequest`, `UpdateLocationRequest`, `LocationResponse`.
+- [`MqttClientConfiguration`](../backend/src/main/java/com/scentstation/config/MqttClientConfiguration.java)
+- [`MqttConfig`](../backend/src/main/java/com/scentstation/config/MqttConfig.java)
+- [`PasswordEncoderConfig`](../backend/src/main/java/com/scentstation/config/PasswordEncoderConfig.java)
+- [`SecurityConfig`](../backend/src/main/java/com/scentstation/config/SecurityConfig.java)
+- [`TimeConfig`](../backend/src/main/java/com/scentstation/config/TimeConfig.java)
 
-| Use case | Endpoint được giao | Thiết kế xử lý |
-|---|---|---|
-| List | `GET /api/v1/locations` | Query theo tenant, lọc trạng thái nếu có; không lộ tenant khác |
-| Detail | `GET /api/v1/locations/{id}` | Kiểm tra tồn tại + tenant + quyền đọc |
-| Create | `POST /api/v1/locations` | Validate name/address, tenant từ principal, status mặc định ACTIVE |
-| Update | `PUT /api/v1/locations/{id}` | Chỉ sửa name/address/description; không đổi id/tenant |
-| Delete | `DELETE /api/v1/locations/{id}` | Soft delete `INACTIVE`; từ chối nếu machine còn gán |
 
-**Transaction delete:** load location trong tenant → kiểm tra machine đang gán (theo quy tắc thống nhất về machine active/disabled) → nếu đang dùng trả conflict → cập nhật status `INACTIVE` → commit. Tránh race giữa thao tác gán machine và disable location bằng ràng buộc/locking phù hợp. **[CẦN CHỐT]** Định nghĩa “còn Machine đang được gán” gồm cả máy DISABLED hay không: task ghi “vẫn còn Machine đang được gán”, nên mặc định từ chối nếu tồn tại liên kết cho đến khi trưởng nhóm thống nhất ngoại lệ.
+### `contract`
 
-## 6. Product Management — TASK-018 [HIỆN CÓ — CHƯA CÓ TEST RIÊNG TRONG SNAPSHOT]
+- [`CommandView`](../backend/src/main/java/com/scentstation/contract/CommandView.java)
+- [`DeviceAck`](../backend/src/main/java/com/scentstation/contract/DeviceAck.java)
+- [`DeviceCommand`](../backend/src/main/java/com/scentstation/contract/DeviceCommand.java)
+- [`DeviceFault`](../backend/src/main/java/com/scentstation/contract/DeviceFault.java)
+- [`DeviceResult`](../backend/src/main/java/com/scentstation/contract/DeviceResult.java)
+- [`DispenseNotice`](../backend/src/main/java/com/scentstation/contract/DispenseNotice.java)
+- [`DispensePort`](../backend/src/main/java/com/scentstation/contract/DispensePort.java)
+- [`DispensePublisher`](../backend/src/main/java/com/scentstation/contract/DispensePublisher.java)
+- [`DispenseRequest`](../backend/src/main/java/com/scentstation/contract/DispenseRequest.java)
+- [`DispenseResultEvent`](../backend/src/main/java/com/scentstation/contract/DispenseResultEvent.java)
+- [`Heartbeat`](../backend/src/main/java/com/scentstation/contract/Heartbeat.java)
+- [`InventoryChanged`](../backend/src/main/java/com/scentstation/contract/InventoryChanged.java)
+- [`InventoryPort`](../backend/src/main/java/com/scentstation/contract/InventoryPort.java)
+- [`MqttPort`](../backend/src/main/java/com/scentstation/contract/MqttPort.java)
+- [`OrderPort`](../backend/src/main/java/com/scentstation/contract/OrderPort.java)
+- [`OrderSnapshot`](../backend/src/main/java/com/scentstation/contract/OrderSnapshot.java)
+- [`PaymentNotice`](../backend/src/main/java/com/scentstation/contract/PaymentNotice.java)
+- [`PaymentPort`](../backend/src/main/java/com/scentstation/contract/PaymentPort.java)
+- [`PaymentResultEvent`](../backend/src/main/java/com/scentstation/contract/PaymentResultEvent.java)
+- [`PaymentView`](../backend/src/main/java/com/scentstation/contract/PaymentView.java)
+- [`Telemetry`](../backend/src/main/java/com/scentstation/contract/Telemetry.java)
 
-`ProductController` → `ProductService` → `ProductRepository` → `products`; mapper + request/response DTO riêng.
 
-| Use case | Endpoint | Quy tắc |
-|---|---|---|
-| List/detail | `GET /api/v1/products`, `GET /api/v1/products/{id}` | Tenant filter, có thể lọc status |
-| Create | `POST /api/v1/products` | SKU/name bắt buộc, SKU duy nhất theo tenant, price ≥ 0, volumePerSprayMl > 0, ACTIVE mặc định |
-| Update | `PUT /api/v1/products/{id}` | Chỉ trường được giao; không đổi tenant; SKU nếu được sửa phải check unique |
-| Delete | `DELETE /api/v1/products/{id}` | Soft delete `INACTIVE`, chặn khi còn slot sử dụng hoặc ràng buộc nghiệp vụ |
+### `controller`
 
-**Bất biến:** đơn hàng cũ vẫn tham chiếu sản phẩm; product INACTIVE không được gán cho slot/đơn mới. Tránh chỉ kiểm tra `existsBySku` trong Java; UNIQUE `(tenant_id, sku)` tại DB là lớp bảo vệ cuối cùng. **[CẦN CHỐT]** Sửa SKU có được phép hay không; thống nhất với API Specification cũ dùng PATCH.
+- [`AlertController`](../backend/src/main/java/com/scentstation/controller/AlertController.java)
+- [`AuditLogController`](../backend/src/main/java/com/scentstation/controller/AuditLogController.java)
+- [`AuthController`](../backend/src/main/java/com/scentstation/controller/AuthController.java)
+- [`AuthorizationTestController`](../backend/src/main/java/com/scentstation/controller/AuthorizationTestController.java)
+- [`DashboardController`](../backend/src/main/java/com/scentstation/controller/DashboardController.java)
+- [`DispenseController`](../backend/src/main/java/com/scentstation/controller/DispenseController.java)
+- [`HealthController`](../backend/src/main/java/com/scentstation/controller/HealthController.java)
+- [`InventoryController`](../backend/src/main/java/com/scentstation/controller/InventoryController.java)
+- [`KioskController`](../backend/src/main/java/com/scentstation/controller/KioskController.java)
+- [`LocationController`](../backend/src/main/java/com/scentstation/controller/LocationController.java)
+- [`MachineController`](../backend/src/main/java/com/scentstation/controller/MachineController.java)
+- [`MachineSlotController`](../backend/src/main/java/com/scentstation/controller/MachineSlotController.java)
+- [`MaintenanceTicketController`](../backend/src/main/java/com/scentstation/controller/MaintenanceTicketController.java)
+- [`MockPaymentController`](../backend/src/main/java/com/scentstation/controller/MockPaymentController.java)
+- [`MonitoringController`](../backend/src/main/java/com/scentstation/controller/MonitoringController.java)
+- [`OrderController`](../backend/src/main/java/com/scentstation/controller/OrderController.java)
+- [`PaymentController`](../backend/src/main/java/com/scentstation/controller/PaymentController.java)
+- [`ProductController`](../backend/src/main/java/com/scentstation/controller/ProductController.java)
+- [`ReconciliationController`](../backend/src/main/java/com/scentstation/controller/ReconciliationController.java)
+- [`RefillController`](../backend/src/main/java/com/scentstation/controller/RefillController.java)
+- [`ReportController`](../backend/src/main/java/com/scentstation/controller/ReportController.java)
+- [`SlotRecoveryController`](../backend/src/main/java/com/scentstation/controller/SlotRecoveryController.java)
+- [`TechnicalVerificationController`](../backend/src/main/java/com/scentstation/controller/TechnicalVerificationController.java)
+- [`TenantController`](../backend/src/main/java/com/scentstation/controller/TenantController.java)
+- [`UserController`](../backend/src/main/java/com/scentstation/controller/UserController.java)
+- [`VerificationRequestController`](../backend/src/main/java/com/scentstation/controller/VerificationRequestController.java)
+- [`VerifiedRefillController`](../backend/src/main/java/com/scentstation/controller/VerifiedRefillController.java)
+- [`WorkInboxController`](../backend/src/main/java/com/scentstation/controller/WorkInboxController.java)
 
-## 7. Machine Management — TASK-019 [HIỆN CÓ — CHƯA XÁC NHẬN MERGE]
 
-`MachineController` → `MachineService` → `MachineRepository`; DTO create/update/response, `MachineMapper`.
+### `dto`
 
-### 7.1 Trạng thái độc lập
+- [`AssignMaintenanceRequest`](../backend/src/main/java/com/scentstation/dto/request/AssignMaintenanceRequest.java)
+- [`AuditLogFilterRequest`](../backend/src/main/java/com/scentstation/dto/request/AuditLogFilterRequest.java)
+- [`CancelMaintenanceRequest`](../backend/src/main/java/com/scentstation/dto/request/CancelMaintenanceRequest.java)
+- [`ChangePasswordRequest`](../backend/src/main/java/com/scentstation/dto/request/ChangePasswordRequest.java)
+- [`CloseMaintenanceRequest`](../backend/src/main/java/com/scentstation/dto/request/CloseMaintenanceRequest.java)
+- [`CreateLocationRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateLocationRequest.java)
+- [`CreateMachineRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateMachineRequest.java)
+- [`CreateMachineSlotRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateMachineSlotRequest.java)
+- [`CreateMaintenanceTicketRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateMaintenanceTicketRequest.java)
+- [`CreateOrderRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateOrderRequest.java)
+- [`CreateProductRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateProductRequest.java)
+- [`CreateRefillRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateRefillRequest.java)
+- [`CreateTenantRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateTenantRequest.java)
+- [`CreateUserRequest`](../backend/src/main/java/com/scentstation/dto/request/CreateUserRequest.java)
+- [`DispenseReconciliationRequest`](../backend/src/main/java/com/scentstation/dto/request/DispenseReconciliationRequest.java)
+- [`LoginRequest`](../backend/src/main/java/com/scentstation/dto/request/LoginRequest.java)
+- [`MaintenanceLogRequest`](../backend/src/main/java/com/scentstation/dto/request/MaintenanceLogRequest.java)
+- [`MockPaymentCallbackRequest`](../backend/src/main/java/com/scentstation/dto/request/MockPaymentCallbackRequest.java)
+- [`OrderReconciliationRequest`](../backend/src/main/java/com/scentstation/dto/request/OrderReconciliationRequest.java)
+- [`ReportGroupBy`](../backend/src/main/java/com/scentstation/dto/request/ReportGroupBy.java)
+- [`ResetPasswordRequest`](../backend/src/main/java/com/scentstation/dto/request/ResetPasswordRequest.java)
+- [`ResolveMaintenanceRequest`](../backend/src/main/java/com/scentstation/dto/request/ResolveMaintenanceRequest.java)
+- [`TechnicalVerificationDecisionRequest`](../backend/src/main/java/com/scentstation/dto/request/TechnicalVerificationDecisionRequest.java)
+- [`TechnicalVerificationRequest`](../backend/src/main/java/com/scentstation/dto/request/TechnicalVerificationRequest.java)
+- [`UpdateLocationRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateLocationRequest.java)
+- [`UpdateMachineRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateMachineRequest.java)
+- [`UpdateMachineSlotRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateMachineSlotRequest.java)
+- [`UpdateMachineSlotStatusRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateMachineSlotStatusRequest.java)
+- [`UpdateProductRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateProductRequest.java)
+- [`UpdateTenantRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateTenantRequest.java)
+- [`UpdateUserRequest`](../backend/src/main/java/com/scentstation/dto/request/UpdateUserRequest.java)
+- [`VerifiedRefillRequest`](../backend/src/main/java/com/scentstation/dto/request/VerifiedRefillRequest.java)
+- [`AlertDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/AlertDashboardResponse.java)
+- [`AlertMachineOption`](../backend/src/main/java/com/scentstation/dto/response/AlertMachineOption.java)
+- [`AlertResponse`](../backend/src/main/java/com/scentstation/dto/response/AlertResponse.java)
+- [`AuditLogResponse`](../backend/src/main/java/com/scentstation/dto/response/AuditLogResponse.java)
+- [`AuthResponse`](../backend/src/main/java/com/scentstation/dto/response/AuthResponse.java)
+- [`CreateOrderResponse`](../backend/src/main/java/com/scentstation/dto/response/CreateOrderResponse.java)
+- [`DashboardOverviewResponse`](../backend/src/main/java/com/scentstation/dto/response/DashboardOverviewResponse.java)
+- [`DeviceEventResponse`](../backend/src/main/java/com/scentstation/dto/response/DeviceEventResponse.java)
+- [`DispenseCommandResponse`](../backend/src/main/java/com/scentstation/dto/response/DispenseCommandResponse.java)
+- [`DispenseDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/DispenseDashboardResponse.java)
+- [`DispenseExecutionResponse`](../backend/src/main/java/com/scentstation/dto/response/DispenseExecutionResponse.java)
+- [`DispenseReportResponse`](../backend/src/main/java/com/scentstation/dto/response/DispenseReportResponse.java)
+- [`DispenseTypeSummary`](../backend/src/main/java/com/scentstation/dto/response/DispenseTypeSummary.java)
+- [`InventoryDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/InventoryDashboardResponse.java)
+- [`InventoryResponse`](../backend/src/main/java/com/scentstation/dto/response/InventoryResponse.java)
+- [`InventoryTransactionResponse`](../backend/src/main/java/com/scentstation/dto/response/InventoryTransactionResponse.java)
+- [`KioskProductResponse`](../backend/src/main/java/com/scentstation/dto/response/KioskProductResponse.java)
+- [`LocationResponse`](../backend/src/main/java/com/scentstation/dto/response/LocationResponse.java)
+- [`MachineDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/MachineDashboardResponse.java)
+- [`MachineMonitoringResponse`](../backend/src/main/java/com/scentstation/dto/response/MachineMonitoringResponse.java)
+- [`MachinePerformanceItemResponse`](../backend/src/main/java/com/scentstation/dto/response/MachinePerformanceItemResponse.java)
+- [`MachineResponse`](../backend/src/main/java/com/scentstation/dto/response/MachineResponse.java)
+- [`MachineSlotListResponse`](../backend/src/main/java/com/scentstation/dto/response/MachineSlotListResponse.java)
+- [`MachineSlotResponse`](../backend/src/main/java/com/scentstation/dto/response/MachineSlotResponse.java)
+- [`MaintenanceDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/MaintenanceDashboardResponse.java)
+- [`MaintenanceLogResponse`](../backend/src/main/java/com/scentstation/dto/response/MaintenanceLogResponse.java)
+- [`MaintenanceTicketResponse`](../backend/src/main/java/com/scentstation/dto/response/MaintenanceTicketResponse.java)
+- [`MonitoringOverviewResponse`](../backend/src/main/java/com/scentstation/dto/response/MonitoringOverviewResponse.java)
+- [`OrderDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/OrderDashboardResponse.java)
+- [`OrderReportResponse`](../backend/src/main/java/com/scentstation/dto/response/OrderReportResponse.java)
+- [`OrderResponse`](../backend/src/main/java/com/scentstation/dto/response/OrderResponse.java)
+- [`PageResponse`](../backend/src/main/java/com/scentstation/dto/response/PageResponse.java)
+- [`PaymentResponse`](../backend/src/main/java/com/scentstation/dto/response/PaymentResponse.java)
+- [`ProductResponse`](../backend/src/main/java/com/scentstation/dto/response/ProductResponse.java)
+- [`ProfileResponse`](../backend/src/main/java/com/scentstation/dto/response/ProfileResponse.java)
+- [`RefillResponse`](../backend/src/main/java/com/scentstation/dto/response/RefillResponse.java)
+- [`RevenueDashboardResponse`](../backend/src/main/java/com/scentstation/dto/response/RevenueDashboardResponse.java)
+- [`RevenueReportResponse`](../backend/src/main/java/com/scentstation/dto/response/RevenueReportResponse.java)
+- [`SensorReadingResponse`](../backend/src/main/java/com/scentstation/dto/response/SensorReadingResponse.java)
+- [`TenantReportItemResponse`](../backend/src/main/java/com/scentstation/dto/response/TenantReportItemResponse.java)
+- [`TenantResponse`](../backend/src/main/java/com/scentstation/dto/response/TenantResponse.java)
+- [`UserResponse`](../backend/src/main/java/com/scentstation/dto/response/UserResponse.java)
 
-- Connection: `ONLINE`, `OFFLINE` — trạng thái truyền thông, không suy ra quyền vận hành.
-- Operational: `ACTIVE`, `MAINTENANCE`, `DISABLED`, `ERROR` — trạng thái nghiệp vụ.
-- Điều kiện cho phép nhận lệnh mới phải đồng thời xét **ONLINE + ACTIVE + an toàn thiết bị + slot hợp lệ**.
 
-### 7.2 Endpoint và thuật toán
+### `entity`
 
-| Endpoint | Xử lý |
+- [`Alert`](../backend/src/main/java/com/scentstation/entity/Alert.java)
+- [`AlertStatus`](../backend/src/main/java/com/scentstation/entity/AlertStatus.java)
+- [`AlertType`](../backend/src/main/java/com/scentstation/entity/AlertType.java)
+- [`AuditAction`](../backend/src/main/java/com/scentstation/entity/AuditAction.java)
+- [`AuditLog`](../backend/src/main/java/com/scentstation/entity/AuditLog.java)
+- [`DeviceEvent`](../backend/src/main/java/com/scentstation/entity/DeviceEvent.java)
+- [`DispenseCommand`](../backend/src/main/java/com/scentstation/entity/DispenseCommand.java)
+- [`DispenseCommandStatus`](../backend/src/main/java/com/scentstation/entity/DispenseCommandStatus.java)
+- [`DispenseCommandType`](../backend/src/main/java/com/scentstation/entity/DispenseCommandType.java)
+- [`DispenseExecution`](../backend/src/main/java/com/scentstation/entity/DispenseExecution.java)
+- [`DispenseExecutionStatus`](../backend/src/main/java/com/scentstation/entity/DispenseExecutionStatus.java)
+- [`InventoryTransaction`](../backend/src/main/java/com/scentstation/entity/InventoryTransaction.java)
+- [`Location`](../backend/src/main/java/com/scentstation/entity/Location.java)
+- [`Machine`](../backend/src/main/java/com/scentstation/entity/Machine.java)
+- [`MachineSlot`](../backend/src/main/java/com/scentstation/entity/MachineSlot.java)
+- [`MachineSlotStatus`](../backend/src/main/java/com/scentstation/entity/MachineSlotStatus.java)
+- [`MaintenanceLog`](../backend/src/main/java/com/scentstation/entity/MaintenanceLog.java)
+- [`MaintenancePriority`](../backend/src/main/java/com/scentstation/entity/MaintenancePriority.java)
+- [`MaintenanceTicket`](../backend/src/main/java/com/scentstation/entity/MaintenanceTicket.java)
+- [`MaintenanceTicketStatus`](../backend/src/main/java/com/scentstation/entity/MaintenanceTicketStatus.java)
+- [`Order`](../backend/src/main/java/com/scentstation/entity/Order.java)
+- [`Payment`](../backend/src/main/java/com/scentstation/entity/Payment.java)
+- [`PaymentStatus`](../backend/src/main/java/com/scentstation/entity/PaymentStatus.java)
+- [`Product`](../backend/src/main/java/com/scentstation/entity/Product.java)
+- [`ReconciliationEvidenceType`](../backend/src/main/java/com/scentstation/entity/ReconciliationEvidenceType.java)
+- [`ReconciliationReason`](../backend/src/main/java/com/scentstation/entity/ReconciliationReason.java)
+- [`Refill`](../backend/src/main/java/com/scentstation/entity/Refill.java)
+- [`Role`](../backend/src/main/java/com/scentstation/entity/Role.java)
+- [`SensorReading`](../backend/src/main/java/com/scentstation/entity/SensorReading.java)
+- [`Tenant`](../backend/src/main/java/com/scentstation/entity/Tenant.java)
+- [`User`](../backend/src/main/java/com/scentstation/entity/User.java)
+
+
+### `exception`
+
+- [`GlobalExceptionHandler`](../backend/src/main/java/com/scentstation/exception/GlobalExceptionHandler.java)
+- [`ResourceConflictException`](../backend/src/main/java/com/scentstation/exception/ResourceConflictException.java)
+- [`ResourceNotFoundException`](../backend/src/main/java/com/scentstation/exception/ResourceNotFoundException.java)
+
+
+### `filter`
+
+- [`JwtAuthenticationFilter`](../backend/src/main/java/com/scentstation/filter/JwtAuthenticationFilter.java)
+
+
+### `mapper`
+
+- [`DispenseMapper`](../backend/src/main/java/com/scentstation/mapper/DispenseMapper.java)
+- [`InventoryMapper`](../backend/src/main/java/com/scentstation/mapper/InventoryMapper.java)
+- [`LocationMapper`](../backend/src/main/java/com/scentstation/mapper/LocationMapper.java)
+- [`MachineMapper`](../backend/src/main/java/com/scentstation/mapper/MachineMapper.java)
+- [`MachineSlotMapper`](../backend/src/main/java/com/scentstation/mapper/MachineSlotMapper.java)
+- [`MonitoringMapper`](../backend/src/main/java/com/scentstation/mapper/MonitoringMapper.java)
+- [`OrderMapper`](../backend/src/main/java/com/scentstation/mapper/OrderMapper.java)
+- [`PaymentMapper`](../backend/src/main/java/com/scentstation/mapper/PaymentMapper.java)
+- [`ProductMapper`](../backend/src/main/java/com/scentstation/mapper/ProductMapper.java)
+- [`TenantMapper`](../backend/src/main/java/com/scentstation/mapper/TenantMapper.java)
+- [`UserMapper`](../backend/src/main/java/com/scentstation/mapper/UserMapper.java)
+
+
+### `mqtt`
+
+- [`DisabledMqttGateway`](../backend/src/main/java/com/scentstation/mqtt/DisabledMqttGateway.java)
+- [`DispenseMqttPublisher`](../backend/src/main/java/com/scentstation/mqtt/DispenseMqttPublisher.java)
+- [`MqttEventSubscriber`](../backend/src/main/java/com/scentstation/mqtt/MqttEventSubscriber.java)
+- [`MqttGateway`](../backend/src/main/java/com/scentstation/mqtt/MqttGateway.java)
+- [`MqttMessageRouter`](../backend/src/main/java/com/scentstation/mqtt/MqttMessageRouter.java)
+- [`MqttProperties`](../backend/src/main/java/com/scentstation/mqtt/MqttProperties.java)
+- [`MqttSubscriber`](../backend/src/main/java/com/scentstation/mqtt/MqttSubscriber.java)
+
+
+### `payment`
+
+- [`MockPaymentProvider`](../backend/src/main/java/com/scentstation/payment/MockPaymentProvider.java)
+- [`PaymentProvider`](../backend/src/main/java/com/scentstation/payment/PaymentProvider.java)
+
+
+### `repository`
+
+- [`AlertRepository`](../backend/src/main/java/com/scentstation/repository/AlertRepository.java)
+- [`AuditLogRepository`](../backend/src/main/java/com/scentstation/repository/AuditLogRepository.java)
+- [`DashboardReportRepository`](../backend/src/main/java/com/scentstation/repository/DashboardReportRepository.java)
+- [`DeviceEventRepository`](../backend/src/main/java/com/scentstation/repository/DeviceEventRepository.java)
+- [`DispenseCommandRepository`](../backend/src/main/java/com/scentstation/repository/DispenseCommandRepository.java)
+- [`DispenseExecutionRepository`](../backend/src/main/java/com/scentstation/repository/DispenseExecutionRepository.java)
+- [`InventoryLockRepository`](../backend/src/main/java/com/scentstation/repository/InventoryLockRepository.java)
+- [`InventoryTransactionRepository`](../backend/src/main/java/com/scentstation/repository/InventoryTransactionRepository.java)
+- [`LocationRepository`](../backend/src/main/java/com/scentstation/repository/LocationRepository.java)
+- [`MachineRepository`](../backend/src/main/java/com/scentstation/repository/MachineRepository.java)
+- [`MachineSlotRepository`](../backend/src/main/java/com/scentstation/repository/MachineSlotRepository.java)
+- [`MaintenanceLogRepository`](../backend/src/main/java/com/scentstation/repository/MaintenanceLogRepository.java)
+- [`MaintenanceTicketRepository`](../backend/src/main/java/com/scentstation/repository/MaintenanceTicketRepository.java)
+- [`MonitoringLockRepository`](../backend/src/main/java/com/scentstation/repository/MonitoringLockRepository.java)
+- [`OrderRepository`](../backend/src/main/java/com/scentstation/repository/OrderRepository.java)
+- [`PaymentRepository`](../backend/src/main/java/com/scentstation/repository/PaymentRepository.java)
+- [`ProductRepository`](../backend/src/main/java/com/scentstation/repository/ProductRepository.java)
+- [`RefillRepository`](../backend/src/main/java/com/scentstation/repository/RefillRepository.java)
+- [`RoleRepository`](../backend/src/main/java/com/scentstation/repository/RoleRepository.java)
+- [`SensorReadingRepository`](../backend/src/main/java/com/scentstation/repository/SensorReadingRepository.java)
+- [`TenantRepository`](../backend/src/main/java/com/scentstation/repository/TenantRepository.java)
+- [`UserRepository`](../backend/src/main/java/com/scentstation/repository/UserRepository.java)
+
+
+### `scheduler`
+
+- [`HeartbeatMonitor`](../backend/src/main/java/com/scentstation/scheduler/HeartbeatMonitor.java)
+- [`InventoryAlertEventHandler`](../backend/src/main/java/com/scentstation/scheduler/InventoryAlertEventHandler.java)
+- [`MonitoringEventHandler`](../backend/src/main/java/com/scentstation/scheduler/MonitoringEventHandler.java)
+- [`StockAlertJob`](../backend/src/main/java/com/scentstation/scheduler/StockAlertJob.java)
+
+
+### `security`
+
+- [`KioskTokenService`](../backend/src/main/java/com/scentstation/security/KioskTokenService.java)
+
+
+### `service`
+
+- [`AlertAccessPolicy`](../backend/src/main/java/com/scentstation/service/AlertAccessPolicy.java)
+- [`AlertService`](../backend/src/main/java/com/scentstation/service/AlertService.java)
+- [`AnalyticsScopeService`](../backend/src/main/java/com/scentstation/service/AnalyticsScopeService.java)
+- [`AuditLogService`](../backend/src/main/java/com/scentstation/service/AuditLogService.java)
+- [`AuthService`](../backend/src/main/java/com/scentstation/service/AuthService.java)
+- [`DashboardService`](../backend/src/main/java/com/scentstation/service/DashboardService.java)
+- [`DispenseDispatchWorker`](../backend/src/main/java/com/scentstation/service/DispenseDispatchWorker.java)
+- [`DispenseEventHandler`](../backend/src/main/java/com/scentstation/service/DispenseEventHandler.java)
+- [`DispenseReconciliationService`](../backend/src/main/java/com/scentstation/service/DispenseReconciliationService.java)
+- [`DispenseService`](../backend/src/main/java/com/scentstation/service/DispenseService.java)
+- [`DispenseTimeoutJob`](../backend/src/main/java/com/scentstation/service/DispenseTimeoutJob.java)
+- [`InventoryService`](../backend/src/main/java/com/scentstation/service/InventoryService.java)
+- [`JwtService`](../backend/src/main/java/com/scentstation/service/JwtService.java)
+- [`KioskCatalogService`](../backend/src/main/java/com/scentstation/service/KioskCatalogService.java)
+- [`LocationService`](../backend/src/main/java/com/scentstation/service/LocationService.java)
+- [`MachineService`](../backend/src/main/java/com/scentstation/service/MachineService.java)
+- [`MachineSlotService`](../backend/src/main/java/com/scentstation/service/MachineSlotService.java)
+- [`MaintenanceTicketService`](../backend/src/main/java/com/scentstation/service/MaintenanceTicketService.java)
+- [`MonitoringService`](../backend/src/main/java/com/scentstation/service/MonitoringService.java)
+- [`OrderEventHandler`](../backend/src/main/java/com/scentstation/service/OrderEventHandler.java)
+- [`OrderExpiryJob`](../backend/src/main/java/com/scentstation/service/OrderExpiryJob.java)
+- [`OrderIncidentClassifier`](../backend/src/main/java/com/scentstation/service/OrderIncidentClassifier.java)
+- [`OrderReconciliationService`](../backend/src/main/java/com/scentstation/service/OrderReconciliationService.java)
+- [`OrderRecoveryJob`](../backend/src/main/java/com/scentstation/service/OrderRecoveryJob.java)
+- [`OrderService`](../backend/src/main/java/com/scentstation/service/OrderService.java)
+- [`PasswordService`](../backend/src/main/java/com/scentstation/service/PasswordService.java)
+- [`PaymentService`](../backend/src/main/java/com/scentstation/service/PaymentService.java)
+- [`ProductService`](../backend/src/main/java/com/scentstation/service/ProductService.java)
+- [`ProfileService`](../backend/src/main/java/com/scentstation/service/ProfileService.java)
+- [`ReconciliationQueryService`](../backend/src/main/java/com/scentstation/service/ReconciliationQueryService.java)
+- [`RefillService`](../backend/src/main/java/com/scentstation/service/RefillService.java)
+- [`ReportService`](../backend/src/main/java/com/scentstation/service/ReportService.java)
+- [`SlotRecoveryService`](../backend/src/main/java/com/scentstation/service/SlotRecoveryService.java)
+- [`StalledOrderRecoveryService`](../backend/src/main/java/com/scentstation/service/StalledOrderRecoveryService.java)
+- [`StockAlertService`](../backend/src/main/java/com/scentstation/service/StockAlertService.java)
+- [`TechnicalVerificationApprovalService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationApprovalService.java)
+- [`TechnicalVerificationQueryService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationQueryService.java)
+- [`TechnicalVerificationService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationService.java)
+- [`TenantService`](../backend/src/main/java/com/scentstation/service/TenantService.java)
+- [`UserService`](../backend/src/main/java/com/scentstation/service/UserService.java)
+- [`VerificationRequestService`](../backend/src/main/java/com/scentstation/service/VerificationRequestService.java)
+- [`VerifiedRefillService`](../backend/src/main/java/com/scentstation/service/VerifiedRefillService.java)
+
+
+## 3. Thiết kế theo module
+
+
+### 3.1 Xác thực và tài khoản
+
+| Thuộc tính | Đặc tả |
 |---|---|
-| `GET /api/v1/machines` | Query theo tenant, có thể filter location/connection/operational |
-| `GET /api/v1/machines/{id}` | Kiểm tra scope và trả Location + hai trạng thái |
-| `POST /api/v1/machines` | Check unique 3 định danh; Location cùng tenant; mặc định OFFLINE |
-| `PUT /api/v1/machines/{id}` | Chỉ trường cấu hình được cho phép; Location mới cùng tenant |
-| `DELETE /api/v1/machines/{id}` | Chuyển operationalStatus `DISABLED`, giữ slots và lịch sử |
-| `PATCH /api/v1/machines/{id}/status` | Kiểm tra chuyển trạng thái hợp lệ và role |
-| `PATCH /api/v1/machines/{id}/connection-status` | Platform/Tech chỉ được đặt OFFLINE; ONLINE thủ công bị từ chối 403 |
+| Actor | Nhân viên và quản trị |
+| Input | Tên đăng nhập, mật khẩu; JWT cho thao tác sau đăng nhập |
+| Output | Phiên xác thực, thông tin tài khoản và quyền |
+| Luồng | Kiểm tra tài khoản và mật khẩu; phát token; tải thông tin người dùng; điều hướng đúng role |
+| Ngoại lệ | Sai mật khẩu, token hết hạn, tài khoản bị khóa hoặc quyền không phù hợp: từ chối; không cấp quyền từ dữ liệu client |
+| Quy tắc | Không trả password hash; kiểm tra tenant khi thao tác user. |
 
-**Thiết kế IoT tương lai (chưa xác nhận triển khai):** khi nhận heartbeat hợp lệ, cập nhật lastPingAt và connection theo quy tắc chốt; khi timeout chuyển OFFLINE, không tự động bật ACTIVE. Việc sửa operationalStatus không được tự thay đổi connectionStatus. Machine DISABLED không nhận order/dispense mới.
+#### AuthController
 
-### 7.3 Thiết kế class và xử lý
+Nguồn: [`AuthController`](../backend/src/main/java/com/scentstation/controller/AuthController.java).
 
-| Class | Trách nhiệm |
+| Phụ thuộc | Thuộc tính |
 |---|---|
-| MachineController | 7 REST routes, @PreAuthorize, @Valid DTO |
-| MachineService | @Transactional; getAll/getById readOnly; kiểm tra quyền, tenant, trạng thái và uniqueness |
-| MachineRepository | search theo tenant và filter; findWithLocationById / findWithLocationByIdAndTenantId; exists checks |
-| LocationRepository / TenantRepository | Xác minh location và tenant |
-| MachineMapper | Chuyển entity sang MachineResponse, nested LocationInfo |
-| CreateMachineRequest / UpdateMachineRequest | DTO cấu hình; giới hạn độ dài và validation |
-| CurrentUserService / CurrentUserPrincipal | Lấy principal, tenant và role |
-| GlobalExceptionHandler | Chuyển exception thành HTTP error + ApiResponse |
+| `AuthService` | `authService` |
+| `ProfileService` | `profileService` |
+| `PasswordService` | `passwordService` |
 
-```mermaid
-sequenceDiagram
- participant C as Client
- participant A as MachineController
- participant S as MachineService
- participant R as MachineRepository
- C->>A: PATCH connection-status?status=OFFLINE
- A->>A: RBAC
- A->>S: updateConnectionStatus(id,status)
- S->>S: Check role and normalize status
- S->>R: Find machine within scope
- alt Outside scope
-  S-->>C: 404
- else ONLINE requested
-  S-->>C: 403
- else OFFLINE
-  S->>R: save(machine)
-  S-->>A: MachineResponse
-  A-->>C: 200
- end
-```
+**Giao diện phương thức khai báo:**
 
-### RBAC và quy tắc nghiệp vụ (đã triển khai)
+- `ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request)`
+- `ResponseEntity<ApiResponse<ProfileResponse>> getMyProfile()`
+- `ResponseEntity<ApiResponse<Void>> changePassword(@Valid @RequestBody ChangePasswordRequest request)`
 
-| Thao tác | PLATFORM_SUPER_ADMIN | BRAND_ADMIN | OPERATIONS_MANAGER | TECHNICIAN | INVENTORY_STAFF |
-|---|---|---|---|---|---|---|
-| GET list/detail | Global | Own | Own | Own | 403 |
-| POST / PUT / DELETE | Global | Own | 403 | 403 | 403 |
-| PATCH operational status | Global | Own | Own, giới hạn | Own, giới hạn | 403 |
-| PATCH connection OFFLINE | Global | 403 | 403 | Own | 403 |
-| PATCH connection ONLINE | 403 | 403 | 403 | 403 | 403 |
+#### AuthorizationTestController
 
-- Global: toàn hệ thống; Own: tenant của principal. Controller kiểm tra role; Service kiểm tra lại role và phạm vi dữ liệu.
-- OPS/TECH không được đặt DISABLED hoặc thay đổi operational status của máy đã DISABLED. Admin có thể kích hoạt lại máy.
-- ONLINE không được thiết lập thủ công, kể cả PLATFORM_SUPER_ADMIN; cần xác nhận thiết bị trong luồng IoT tương lai. PATCH OFFLINE không sửa operationalStatus hay lastPingAt.
-- Tạo máy luôn OFFLINE; yêu cầu ONLINE bị từ chối 400. Operational mặc định ACTIVE; hai trạng thái độc lập.
-- Tenant admin không được tạo máy cho tenant khác (403); truy vấn máy/tenant khác trả 404. Platform phải cung cấp tenantId khi tạo; tenant phải ACTIVE. Location tùy chọn, nếu có phải ACTIVE và cùng tenant. Platform chọn location sai tenant: 400; tenant user chọn location ngoài scope: 404.
-- machineCode, serialNumber, deviceIdentity duy nhất toàn hệ thống; trùng hoặc vi phạm ràng buộc khi saveAndFlush trả 409. PUT chỉ sửa trường khác null, không đổi tenant hoặc trạng thái; locationId null không gỡ location. DELETE chỉ đặt DISABLED, không xóa bản ghi.
+Nguồn: [`AuthorizationTestController`](../backend/src/main/java/com/scentstation/controller/AuthorizationTestController.java).
 
-Chi tiết API: [API Specification](api/api-specification.md#7-machine-and-slot-module). Kết quả test: [TASK-019](test-reports/test-report.md).
+**Giao diện phương thức khai báo:**
 
-## 8. Machine Slot Management — TASK-020 [HIỆN CÓ]
+- `String brandAdminOnly()`
+- `String technicianOnly()`
+- `String platformAdminOnly()`
 
-### 8.1 Phạm vi và cấu trúc lớp
+#### UserController
 
-Module quản lý cấu hình khe, đọc tồn hiện tại, ghi nhận tồn ban đầu và vô hiệu hóa mềm. Không triển khai lại payment, dispense, refill hoặc inventory removal.
+Nguồn: [`UserController`](../backend/src/main/java/com/scentstation/controller/UserController.java).
 
-| Lớp | Trách nhiệm |
+| Phụ thuộc | Thuộc tính |
 |---|---|
-| MachineSlotController | Sáu endpoint, @Valid, @PreAuthorize, HTTP 200/201 |
-| MachineSlotService | @Service, @Transactional; kiểm tra role, tenant, dung tích, trạng thái và tồn kho |
-| MachineSlotRepository | JpaRepository; truy vấn theo machine, kiểm tra số khe trùng |
-| MachineSlotMapper | toResponse: lấy machine.id, product.id/name nếu có, dung tích, trạng thái, timestamps |
-| MachineSlot | JPA entity machine_slots, @DynamicUpdate, enum STRING, timestamps Hibernate |
-| InventoryTransactionRepository | Lưu ADJUSTMENT ban đầu trong cùng transaction |
-| CurrentUserService | Cung cấp principal, userId, tenantId và roles |
+| `UserService` | `userService` |
 
-Machine và Product dùng tenantId kiểu Long theo TASK-018/019; không sử dụng getTenant() hoặc EntityGraph tenant. Slot không có tenant_id riêng. Quan hệ ManyToOne LAZY đến Machine bắt buộc, Product tùy chọn. Unique constraint uq_machine_slots_number gồm machine_id và slot_number; không cascade delete lịch sử.
+**Giao diện phương thức khai báo:**
 
-### 8.2 Repository và DTO
+- `ResponseEntity<List<UserResponse>> getAllUsers()`
+- `ResponseEntity<UserResponse> getUserById(@PathVariable Long id)`
+- `ResponseEntity<UserResponse> updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request)`
+- `ResponseEntity<UserResponse> updateUserStatus(@PathVariable Long id, @RequestParam String status)`
+- `ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request)`
+- `ResponseEntity<ApiResponse<Void>> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request)`
 
-| Method | Hành vi |
+#### AuthService
+
+Nguồn: [`AuthService`](../backend/src/main/java/com/scentstation/service/AuthService.java).
+
+| Phụ thuộc | Thuộc tính |
 |---|---|
-| findAllByMachine_IdOrderBySlotNumber | Lấy tất cả khe theo máy, sắp xếp tăng dần; EntityGraph machine, product |
-| findById | EntityGraph machine, product; Optional |
-| existsByMachine_IdAndSlotNumber | Kiểm tra trùng khi tạo |
-| existsByMachine_IdAndSlotNumberAndIdNot | Kiểm tra trùng khi cập nhật, loại trừ chính khe |
-| saveAndFlush | Ghi và flush; DataIntegrityViolationException được chuyển thành ResourceConflictException |
-
-CreateMachineSlotRequest: slotNumber, productId, capacityMl, currentVolumeMl, lowStockThresholdMl. UpdateMachineSlotRequest: slotNumber, productId, capacityMl, lowStockThresholdMl; không có currentVolumeMl, machineId hoặc tenantId. slotNumber @Positive @NotNull; capacity @DecimalMin(0.01); volume/threshold @DecimalMin(0.00); tất cả trường decimal @NotNull @Digits(integer=6,fraction=2). UpdateMachineSlotStatusRequest: @NotBlank, @Pattern không phân biệt hoa thường, AVAILABLE/LOW_STOCK/EMPTY/ERROR.
-
-MachineSlotResponse gồm id, machineId, slotNumber, productId, productName, capacityMl, currentVolumeMl, lowStockThresholdMl, status, createdAt, updatedAt. MachineSlotListResponse gồm machineId, totalSlots, slots.
-
-### 8.3 RBAC và Tenant Isolation
-
-| Thao tác | Super Admin | Brand Admin | Operations | Technician | Inventory |
-|---|---|---|---|---|---|
-| List/detail | Global | Own | Own | Own | Own |
-| Create/update | Global | Own | Own | 403 | Own |
-| PATCH status | Global | Own | Own | Own | 403 |
-| DELETE | Global | Own | Own | 403 | 403 |
-
-Global: toàn hệ thống; Own: tenant của principal. requireRole chạy trước truy vấn. findAccessibleMachine kiểm tra machine.tenantId; findAccessibleSlot kiểm tra tenant qua slot.machine và kiểm tra product hiện tại. findProductForMachine kiểm tra product.tenantId bằng machine.tenantId kể cả Super Admin, đồng thời yêu cầu ACTIVE. Danh sách kiểm tra từng slot trước mapping; dữ liệu sai tenant bị từ chối 404. Không lấy tenant từ request.
-
-### 8.4 Luồng xử lý theo method
-
-| Method / endpoint | Trình tự xử lý |
-|---|---|
-| getSlotsByMachine / GET machines/{machineId}/slots | requireRole → findAccessibleMachine → query ordered slots → kiểm tra product tenant từng khe → map → trả count và list (200) |
-| getSlot / GET machine-slots/{id} | requireRole → findAccessibleSlot → map (200) |
-| createSlot / POST machines/{machineId}/slots | role → machine scope → machine không DISABLED → validate volume → kiểm tra số khe → tìm product ACTIVE cùng tenant → kiểm tra tồn có product → tính status → saveSlot → recordInitialInventory → map (201) |
-| updateSlot / PUT machine-slots/{id} | role → slot scope → slot/machine không DISABLED → validate với tồn hiện tại → kiểm tra trùng số khe → product hợp lệ → chặn đổi/gỡ product nếu còn tồn → cập nhật cấu hình → giữ ERROR hoặc tính lại status → saveSlot → map (200) |
-| updateSlotStatus / PATCH machine-slots/{id}/status | role → slot scope → slot/machine không DISABLED → parse status → ERROR hoặc tính lại trạng thái theo tồn → saveSlot → map (200) |
-| disableSlot / DELETE machine-slots/{id} | role → slot scope → nếu đã DISABLED trả nguyên trạng → nếu còn tồn trả 409 → set DISABLED → saveSlot → map (200) |
-
-Tất cả route có prefix /api/v1. DELETE không yêu cầu machine ACTIVE; khác với create/update/PATCH. GET không lọc DISABLED. PUT thay thế cấu hình, productId null là yêu cầu gỡ product, không phải giữ nguyên.
-
-### 8.5 Trạng thái và bất biến
-
-| Điều kiện | Kết quả |
-|---|---|
-| DELETE hợp lệ, tồn = 0 | DISABLED; không phục hồi qua PATCH/PUT |
-| PATCH ERROR | ERROR |
-| PUT khi đang ERROR | Giữ ERROR |
-| Tạo hoặc tính lại khi volume = 0 | EMPTY |
-| 0 < volume <= threshold | LOW_STOCK |
-| volume > threshold | AVAILABLE |
-
-PATCH AVAILABLE/LOW_STOCK/EMPTY là yêu cầu tính lại, không ép trạng thái theo giá trị gửi. DISABLED chỉ qua DELETE. validateVolumeConfiguration yêu cầu capacity > 0, 0 <= volume <= capacity, 0 <= threshold <= capacity. Product bắt buộc nếu volume > 0. Không thay đổi volume qua PUT/PATCH/DELETE. HTTP 400: validation; 401: chưa xác thực; 403: thiếu role; 404: thiếu hoặc ngoài scope; 409: trùng số khe, trạng thái không cho phép, product inactive, còn tồn hoặc integrity conflict.
-
-### 8.6 Giao dịch tồn kho và giới hạn
-
-recordInitialInventory bỏ qua volume=0; nếu dương tạo InventoryTransaction với slot, performedByUserId từ principal, transactionType ADJUSTMENT, volumeChangeMl dương và notes ghi nhận tồn ban đầu. saveAndFlush slot và transaction nằm trong cùng @Transactional service; rollback khi lỗi runtime theo cơ chế transaction. Không tạo Order/Refill/Dispense cho thao tác này. Không xóa transaction khi disable.
-
-[THIẾT KẾ] Refill/dispense/adjustment sau khởi tạo phải cập nhật tồn và trạng thái nhất quán, chỉ trừ tồn bán hàng sau xác nhận dispense thành công. Không coi timeout là thành công. @DynamicUpdate không thay thế locking; chưa có bằng chứng kiểm thử concurrency, rollback MySQL thật hoặc tích hợp kiosk ngăn sử dụng slot DISABLED. Cần kiểm tra ở các module tiếp theo.
-
-### 8.7 Kiểm thử
-
-42 service tests, 4 controller tests, 48 controller security invocations; 94 riêng module, 229 toàn backend PASS theo Maven ngày 27/11/2026. Xem test-report.md. Đây là kết quả automated tests, không phải độ bao phủ 100% hay xác nhận E2E.
-
-## 9. Order & Payment — TASK-024/025 [THIẾT KẾ]
-
-### 9.1 Tạo đơn
-
-`OrderController` → `OrderService` → `OrderRepository` (và Machine/Slot/Product repositories). Xác minh machine, slot, product cùng tenant; machine đủ điều kiện; slot còn đủ thể tích; giá và thể tích lấy từ dữ liệu server, không tin giá client. Tạo order trạng thái `PENDING_PAYMENT`, ghi snapshot số tiền/định danh phục vụ đối soát. Không trừ tồn tại thời điểm này.
-
-### 9.2 Payment adapter và callback
-
-`PaymentController` (callback riêng) → `PaymentService` → `PaymentRepository` + `OrderRepository`; adapter provider là interface để thay mock/sandbox. Callback phải xác thực nguồn/chữ ký, so sánh amount, order, currency và payment reference; xử lý duplicate callback theo unique key và transaction; chỉ trạng thái thanh toán được xác minh mới mở đường dispense. Không tin redirect trên trình duyệt là bằng chứng thanh toán.
-
-### 9.3 Các tình huống thất bại
-
-- Payment failed/expired: cập nhật trạng thái; không tạo dispense.
-- Callback trùng: trả kết quả idempotent; không tạo thêm lệnh.
-- Callback đến muộn: đối soát với order hiện tại; không tự động kích hoạt lại lệnh đã khóa.
-- Payment success nhưng machine không sẵn sàng: chuyển trạng thái cần xử lý/hoàn tiền theo quy định được chốt, không phun khi thiếu an toàn.
-
-**[CẦN CHỐT]** Provider, chữ ký, callback endpoint, timeout và bảng chuyển trạng thái chi tiết phải theo hợp đồng payment được nhóm duyệt. Không tự khẳng định đã tích hợp gateway thật.
-
-## 10. Secure Dispensing & Kiosk — TASK-023/025 [THIẾT KẾ]
-
-### 10.1 Điều kiện phát lệnh
-
-Order đã xác minh thanh toán; machine ONLINE + ACTIVE; slot AVAILABLE/LOW_STOCK nhưng đủ một lần phun; product ACTIVE và đúng tenant; cửa máy/thiết bị không báo lỗi an toàn; không tồn tại command đã gửi cho order đó. Lệnh có `command_token` duy nhất, `order_id` unique theo schema hiện hành.
-
-### 10.2 State machine nghiệp vụ
-
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING_PAYMENT
-  PENDING_PAYMENT --> PAID: verified callback
-  PENDING_PAYMENT --> PAYMENT_FAILED: failed/expired
-  PAID --> READY: safety checks pass
-  PAID --> NEEDS_ATTENTION: safety checks fail
-  READY --> COMMAND_SENT: persist unique command
-  COMMAND_SENT --> SUCCEEDED: verified dispense success
-  COMMAND_SENT --> FAILED: explicit verified failure
-  COMMAND_SENT --> UNCERTAIN: timeout/unknown outcome
-  UNCERTAIN --> SUCCEEDED: reconciliation confirms success
-  UNCERTAIN --> FAILED: reconciliation confirms failure
-```
-
-**Chú ý:** Sơ đồ là mô hình logic, **không khẳng định các chuỗi trên trùng 100% enum của `orders.status`**. Trước khi code, ánh xạ từng trạng thái logic sang enum/CHECK thực tế trong `schema.sql` và API Specification; không sửa schema ngầm.
-
-### 10.3 Chống phun trùng
-
-1. Ghi command token duy nhất và ràng buộc order trong DB trước khi publish.
-2. MQTT message mang commandId/token, machineId, slot, định lượng và hạn hiệu lực.
-3. Device lưu/nhận diện command đã xử lý, trả lại kết quả cũ thay vì phun lần hai.
-4. Backend deduplicate ACK/event theo commandId; chỉ một execution xác nhận thành công.
-5. Timeout hoặc mất ACK là **UNCERTAIN**, không retry lệnh phun như một lệnh mới.
-6. Khi kết quả thành công được xác thực, transaction ghi execution, inventory transaction và trừ thể tích đúng một lần.
-
-## 11. MQTT Device Communication — TASK-022 [THIẾT KẾ]
-
-### 11.1 Hợp đồng giao tiếp
-
-Thiết bị publish heartbeat, sensor readings, events và ACK/dispense result; backend publish dispense command. Các topic và JSON field phải được chốt ở `iot/protocol/mqtt-message-contract.md` trước khi hai thành viên viết độc lập. Mỗi message cần định danh thiết bị, messageId, timestamp, version; command/ACK phải có correlationId/commandId. Xác thực thiết bị và phân quyền topic không được dựa vào `tenantId` do payload tự khai.
-
-### 11.2 Xử lý nhận message
-
-Validate schema/version → xác thực deviceIdentity → resolve machine/tenant trong DB → deduplicate message → validate state transition → persist event/reading/ACK → cập nhật connection/alert khi phù hợp. Không coi MQTT QoS là đảm bảo exactly-once cho nghiệp vụ phun.
-
-### 11.3 Simulator
-
-Simulator hỗ trợ online/offline, heartbeat, success, failure, duplicate ACK, delayed ACK, timeout và mất kết nối. Các test cần xác nhận **một order không có hơn một lần phun thành công** và tồn kho chỉ bị trừ một lần.
-
-## 12. Inventory, Refill & Adjustment — TASK-026 [THIẾT KẾ]
-
-`InventoryService`/`RefillService` ghi `inventory_transactions` và `refills` theo schema. Refill: kiểm tra slot/product cùng tenant, thể tích thêm >0, không vượt capacity, xác định actor, ghi refill + transaction + cập nhật slot trong **một transaction**. Dispense success: khóa slot, kiểm tra execution chưa được hạch toán, ghi transaction DISPENSE và giảm thể tích; không trừ khi order tạo, khi command gửi, hoặc khi kết quả UNCERTAIN. Adjustment cần lý do và audit; không sửa lịch sử cũ.
-
-**Công thức bất biến:** `0 ≤ current_volume_ml ≤ capacity_ml`. Đối soát tồn hiện tại với tổng transaction theo từng slot, xử lý trường hợp dữ liệu khởi tạo/seed trước khi tính tổng lịch sử. Không tự reset tồn khi disable slot.
-
-## 13. IoT Monitoring, Alerts, Maintenance — TASK-027 và các module SRS [THIẾT KẾ]
-
-- **Monitoring:** lưu `sensor_readings`, `device_events`, trạng thái lastSeen/connection; truy vấn theo machine + tenant + thời gian.
-- **Alert:** đánh giá low stock, offline, sensor error, machine ERROR; deduplicate cảnh báo còn mở; có severity, lifecycle và người xử lý.
-- **Maintenance:** tạo ticket theo machine, phân công kỹ thuật viên, ghi `maintenance_logs`, không xóa lịch sử sau khi đóng.
-- **Notifications:** thông báo theo role/tenant, tránh gửi thông tin tenant khác.
-- **Audit:** lưu actor, tenant, action, target, timestamp và kết quả cho thao tác nhạy cảm; không log secret.
-- **Reporting:** tổng hợp order/payment/dispense/stock từ dữ liệu đã xác nhận; tách trạng thái UNKNOWN/UNCERTAIN để không báo cáo sai doanh thu hoặc lượt phun.
-
-## 14. Frontend UI & API integration [THIẾT KẾ]
-
-- **Kiosk:** chọn machine/slot/product → hiển thị giá server trả về → tạo order → thanh toán → polling/subscription trạng thái → kết quả phun; không tự chuyển thành success vì QR đã hiển thị.
-- **Admin Portal:** login, dashboard theo tenant, users/tenants, locations, products, machines, slots, inventory/refill, alerts, maintenance, reports.
-- **API client:** lưu access token an toàn theo quyết định nhóm, đính Bearer; xử lý 401 (chưa xác thực), 403 (không có quyền), 404 (không tìm thấy/ngoài scope), 409 (xung đột), 422/400 (validation theo API thực tế).
-- **Route guards** hỗ trợ UX nhưng không thay kiểm tra quyền backend. Hiển thị loading/error/empty state; không hiển thị thông tin tenant khác từ cache.
-
-## 15. Thiết kế kiểm thử và tiêu chí hoàn thành
-
-| Nhóm | Test bắt buộc | Bằng chứng |
-|---|---|---|
-| Auth/JWT | login đúng/sai, token thiếu/hết hạn, user bị khóa | Maven test + Postman |
-| RBAC | role không được cấp quyền bị từ chối | Unit/controller test |
-| Tenant isolation | tenant A không đọc/sửa/xóa tenant B | Service/integration test |
-| CRUD | create/list/detail/update/soft delete, validation | Postman collection |
-| Referential | không disable location/product còn được sử dụng | Integration test |
-| Machine/Slot | unique, trạng thái, capacity/threshold | Test và Postman |
-| Payment | chữ ký sai, callback trùng, amount sai | Mock webhook test |
-| Dispense | success/fail/timeout/duplicate ACK | Simulator + DB assertions |
-| Inventory | chỉ trừ khi success, refill không vượt capacity | Transactional test |
-| E2E | login → chọn máy → order → payment mock → dispense mock → tồn kho | Demo script + log đã che secret |
-
-**Definition of Done cho mỗi task:** code merge sau review, build/test pass, không phá vỡ tenant isolation, API contract cập nhật, test cases và ảnh minh chứng, migration được duyệt nếu đổi schema, không commit `.env`/token/secret.
-
-## 16. Trạng thái triển khai và dependency
-
-| Task | Chức năng | Trạng thái theo nguồn hiện có | Phụ thuộc chính |
-|---|---|---|---|
-| 014 | Cấp tài khoản/Login | Register công khai được thay thế tại TASK-021 | users/roles |
-| 015 | JWT/Security | Có code, đã review trước đó | 014 |
-| 016 | RBAC | Có code, đã review trước đó | 015 |
-| 017 | User/Tenant | Có code, đã review trước đó | 016 |
-| 018 | Location/Product | Đang triển khai, chưa có trong ZIP | 017 |
-| 019 | Machine | Đang triển khai, chưa có trong ZIP | 017, 018 |
-| 020 | Machine Slot | Đã triển khai; bản fix đang review | 018, 019 |
-| 021 | Integration Testing & Docs | Thiết kế/chờ kết quả thực tế | 018–020 |
-| 022 | MQTT Communication | Thiết kế | 019, MQTT contract |
-| 023 | Kiosk Dispense Control | Thiết kế | 020, 022, 025 |
-| 024 | Payment Integration | Thiết kế | 025 payment contract; mock độc lập được |
-| 025 | Order & Dispense Workflow | Thiết kế | 020, 022–024 |
-| 026 | Inventory & Refill | Thiết kế | 020, 025 cho dispense integration |
-| 027 | IoT Monitoring & Alerts | Thiết kế | 019, 022 |
-
-## 17. Các quyết định cần chốt trước khi code Sprint 5
-
-1. **API conflict:** `docs/api/api-specification.md` hiện có một số `PATCH`, trong khi yêu cầu giao TASK-018–020 ghi `PUT` và `DELETE`. Chọn một hợp đồng chính thức, cập nhật spec và Postman.
-2. **Machine/slot status:** ánh xạ trạng thái logic với `CHECK`/enum thực tế, thống nhất điều kiện chuyển trạng thái và nguồn cập nhật connection.
-3. **MQTT contract:** topic, JSON payload, QoS, expiry, correlation ID, device authentication, timeout và cơ chế đối soát.
-4. **Payment contract:** provider mock/sandbox, webhook signature, idempotency, refund/compensation khi đã thanh toán nhưng không phun được.
-5. **Order/dispense state:** mapping chính xác với schema; xử lý UNCERTAIN, retry và không phun trùng.
-6. **Inventory concurrency:** locking/versioning và cơ chế ghi transaction đồng bộ với slot volume.
-7. **Database migration:** MySQL hiện tại là chuẩn; khi quyết định Supabase PostgreSQL cần migration review, chạy test, cập nhật docs; không tự ý đổi database khi TASK-018–020 chưa merge.
-8. **Phạm vi MVP 14 ngày:** ưu tiên luồng demo bằng payment mock và IoT simulator, phân biệt rõ mock với tích hợp thiết bị/gateway thật.
-
-## 18. Quy trình cập nhật tài liệu
-
-Khi một PR merge: (1) đối chiếu source mới với thiết kế, (2) sửa mục API/DTO/state/SQL nếu có thay đổi được duyệt, (3) đổi nhãn **[ĐANG TRIỂN KHAI]** thành **[HIỆN CÓ]** chỉ khi đã xác minh code, (4) liên kết test evidence, (5) ghi quyết định thay đổi trong meeting notes. Không tự động coi việc issue Closed là bằng chứng code đạt nghiệm thu.
-
----
-
-*Tài liệu này giữ nguyên các tài liệu gốc, mô tả đầy đủ cả phần chưa code, và chỉ xác nhận hiện trạng trong phạm vi bản ZIP đã kiểm tra. Các mục [CẦN CHỐT] là quyết định thiết kế cần thống nhất, không phải lỗi đã được sửa.*
-
-
----
-# PHẦN II — PHỤ LỤC THIẾT KẾ KỸ THUẬT CÓ THỂ ĐỐI CHIẾU SOURCE
-
-## 19. Quy ước đối chiếu và phạm vi bằng chứng
-
-Phần II bổ sung bằng chứng kiểm tra source cho các phần thiết kế ở trên. Mỗi mục phân biệt rõ **hợp đồng hiện hữu** và **đề xuất thiết kế**. Không dùng các payload minh họa cho MQTT hay thanh toán làm hợp đồng triển khai chính thức khi chưa được nhóm phê duyệt. Tên lớp và chữ ký phương thức ở các mục 20–21 được trích xuất từ cây mã nguồn backend của bản ZIP đầu vào; tài liệu không khẳng định source nhánh chưa merge đã tồn tại.
-
-## 20. Backend — bảng truy vết lớp thực tế [HIỆN CÓ]
-
-| Thành phần | Đường dẫn | Vai trò / phạm vi |
-|---|---|---|
-| `AuthController` | `backend/src/main/java/com/scentstation/controller/AuthController.java` | controller |
-| `AuthorizationTestController` | `backend/src/main/java/com/scentstation/controller/AuthorizationTestController.java` | controller |
-| `HealthController` | `backend/src/main/java/com/scentstation/controller/HealthController.java` | controller |
-| `TenantController` | `backend/src/main/java/com/scentstation/controller/TenantController.java` | controller |
-| `UserController` | `backend/src/main/java/com/scentstation/controller/UserController.java` | controller |
-| `AuthService` | `backend/src/main/java/com/scentstation/service/AuthService.java` | service |
-| `JwtService` | `backend/src/main/java/com/scentstation/service/JwtService.java` | service |
-| `TenantService` | `backend/src/main/java/com/scentstation/service/TenantService.java` | service |
-| `UserService` | `backend/src/main/java/com/scentstation/service/UserService.java` | service |
-| `RoleRepository` | `backend/src/main/java/com/scentstation/repository/RoleRepository.java` | repository |
-| `TenantRepository` | `backend/src/main/java/com/scentstation/repository/TenantRepository.java` | repository |
-| `UserRepository` | `backend/src/main/java/com/scentstation/repository/UserRepository.java` | repository |
-| `Role` | `backend/src/main/java/com/scentstation/entity/Role.java` | entity |
-| `Tenant` | `backend/src/main/java/com/scentstation/entity/Tenant.java` | entity |
-| `User` | `backend/src/main/java/com/scentstation/entity/User.java` | entity |
-| `LoginRequest` | `backend/src/main/java/com/scentstation/dto/request/LoginRequest.java` | dto → request |
-| `CreateUserRequest`, `CreateTenantRequest` | `backend/src/main/java/com/scentstation/dto/request/` | DTO cấp tài khoản và tenant; RegisterRequest đã xóa |
-| `UpdateTenantRequest` | `backend/src/main/java/com/scentstation/dto/request/UpdateTenantRequest.java` | dto → request |
-| `UpdateUserRequest` | `backend/src/main/java/com/scentstation/dto/request/UpdateUserRequest.java` | dto → request |
-| `AuthResponse` | `backend/src/main/java/com/scentstation/dto/response/AuthResponse.java` | dto → response |
-| `TenantResponse` | `backend/src/main/java/com/scentstation/dto/response/TenantResponse.java` | dto → response |
-| `UserResponse` | `backend/src/main/java/com/scentstation/dto/response/UserResponse.java` | dto → response |
-| `TenantMapper` | `backend/src/main/java/com/scentstation/mapper/TenantMapper.java` | mapper |
-| `UserMapper` | `backend/src/main/java/com/scentstation/mapper/UserMapper.java` | mapper |
-| `PasswordEncoderConfig` | `backend/src/main/java/com/scentstation/config/PasswordEncoderConfig.java` | config |
-| `SecurityConfig` | `backend/src/main/java/com/scentstation/config/SecurityConfig.java` | config |
-| `JwtAuthenticationFilter` | `backend/src/main/java/com/scentstation/filter/JwtAuthenticationFilter.java` | filter |
-| `CurrentUserPrincipal` | `backend/src/main/java/com/scentstation/common/security/CurrentUserPrincipal.java` | common → security |
-| `CurrentUserService` | `backend/src/main/java/com/scentstation/common/security/CurrentUserService.java` | common → security |
-| `ApiResponse` | `backend/src/main/java/com/scentstation/common/response/ApiResponse.java` | common → response |
-| `GlobalExceptionHandler` | `backend/src/main/java/com/scentstation/exception/GlobalExceptionHandler.java` | exception |
-| `ResourceConflictException` | `backend/src/main/java/com/scentstation/exception/ResourceConflictException.java` | exception |
-| `ResourceNotFoundException` | `backend/src/main/java/com/scentstation/exception/ResourceNotFoundException.java` | exception |
-
-
-### 20.1 Sơ đồ lớp backend đã có
-
-```mermaid
-classDiagram
-  class AuthController
-  class AuthService
-  class JwtService
-  class LoginRequest
-  class AuthResponse
-  class UserRepository
-  class User
-  class Role
-  class Tenant
-  class UserController
-  class UserService
-  class TenantController
-  class TenantService
-  class CurrentUserService
-  class JwtAuthenticationFilter
-  AuthController --> AuthService
-  AuthService --> UserRepository
-  AuthService --> JwtService
-  AuthService --> AuthResponse
-  AuthController --> LoginRequest
-  UserController --> UserService
-  TenantController --> TenantService
-  UserService --> CurrentUserService
-  TenantService --> CurrentUserService
-  User --> Tenant
-  User --> Role
-  JwtAuthenticationFilter --> JwtService
-```
-
-Đây là sơ đồ phụ thuộc **khái quát** để đọc kiến trúc, không thay thế UML đầy đủ theo chữ ký source. Quan hệ `User`–`Role` cần đối chiếu mapping thực tế trước khi diễn giải cardinality ở mức entity.
-
-### 20.2 Các phương thức service có trong source
-
-**`AuthService`**
+| `UserRepository` | `userRepository` |
+| `PasswordEncoder` | `passwordEncoder` |
+| `JwtService` | `jwtService` |
+
+**Giao diện phương thức khai báo:**
 
 - `AuthResponse login(LoginRequest request)`
 
-**`JwtService`**
+```mermaid
+classDiagram
+class AuthService
+AuthService ..> UserRepository
+AuthService ..> PasswordEncoder
+AuthService ..> JwtService
+```
+
+#### JwtService
+
+Nguồn: [`JwtService`](../backend/src/main/java/com/scentstation/service/JwtService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `SecretKey` | `secretKey` |
+| `long` | `expiration` |
+
+**Giao diện phương thức khai báo:**
 
 - `String generateToken(String username, Map<String, Object> claims)`
 - `String extractUsername(String token)`
@@ -582,555 +425,2644 @@ classDiagram
 - `String extractTenantCode(String token)`
 - `String extractFullName(String token)`
 - `List<String> extractRoles(String token)`
+- `<T> T extractClaim(String token, Function<Claims, T> claimsResolver)`
 - `boolean isTokenExpired(String token)`
 - `boolean isTokenValid(String token, String username)`
+- `Long extractTokenVersion(String token)`
 
-**`TenantService`**
+```mermaid
+classDiagram
+class JwtService
+JwtService ..> SecretKey
+JwtService ..> long
+```
+
+#### PasswordService
+
+Nguồn: [`PasswordService`](../backend/src/main/java/com/scentstation/service/PasswordService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `UserRepository` | `userRepository` |
+| `PasswordEncoder` | `passwordEncoder` |
+| `CurrentUserService` | `currentUserService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void changePassword(ChangePasswordRequest request)`
+- `void resetPassword(Long userId, ResetPasswordRequest request)`
+
+```mermaid
+classDiagram
+class PasswordService
+PasswordService ..> UserRepository
+PasswordService ..> PasswordEncoder
+PasswordService ..> CurrentUserService
+PasswordService ..> AuditLogService
+```
+
+#### ProfileService
+
+Nguồn: [`ProfileService`](../backend/src/main/java/com/scentstation/service/ProfileService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `UserRepository` | `userRepository` |
+| `CurrentUserService` | `currentUserService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ProfileResponse getMyProfile()`
+
+```mermaid
+classDiagram
+class ProfileService
+ProfileService ..> UserRepository
+ProfileService ..> CurrentUserService
+```
+
+#### UserService
+
+Nguồn: [`UserService`](../backend/src/main/java/com/scentstation/service/UserService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `UserRepository` | `userRepository` |
+| `UserMapper` | `userMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `TenantRepository` | `tenantRepository` |
+| `RoleRepository` | `roleRepository` |
+| `PasswordEncoder` | `passwordEncoder` |
+| `PasswordService` | `passwordService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void resetPassword(Long userId, ResetPasswordRequest request)`
+- `List<UserResponse> getAllUsers()`
+- `UserResponse getUserById(Long userId)`
+- `UserResponse updateUser(Long userId, UpdateUserRequest request)`
+- `UserResponse updateUserStatus(Long userId, String status)`
+- `UserResponse createUser(CreateUserRequest request)`
+
+```mermaid
+classDiagram
+class UserService
+UserService ..> UserRepository
+UserService ..> UserMapper
+UserService ..> CurrentUserService
+UserService ..> TenantRepository
+UserService ..> RoleRepository
+UserService ..> PasswordEncoder
+UserService ..> PasswordService
+UserService ..> AuditLogService
+```
+
+
+### 3.2 Quản trị thương hiệu
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Platform Super Admin; Brand Admin trong phạm vi được cấp |
+| Input | Thông tin thương hiệu, tài khoản, role |
+| Output | Bản ghi tenant/user và trạng thái |
+| Luồng | Chọn phạm vi; kiểm tra dữ liệu; lưu; tải lại danh sách |
+| Ngoại lệ | Trùng mã hoặc tài khoản, tenant ngoài phạm vi: từ chối |
+| Quy tắc | Tenant là ranh giới dữ liệu; không cấp quyền platform tùy ý. |
+
+#### TenantController
+
+Nguồn: [`TenantController`](../backend/src/main/java/com/scentstation/controller/TenantController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `TenantService` | `tenantService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<List<TenantResponse>> getAllTenants()`
+- `ResponseEntity<TenantResponse> getTenantById(@PathVariable Long id)`
+- `ResponseEntity<TenantResponse> updateTenant(@PathVariable Long id, @Valid @RequestBody UpdateTenantRequest request)`
+- `ResponseEntity<TenantResponse> createTenant(@Valid @RequestBody CreateTenantRequest request)`
+
+#### UserController
+
+Nguồn: [`UserController`](../backend/src/main/java/com/scentstation/controller/UserController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `UserService` | `userService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<List<UserResponse>> getAllUsers()`
+- `ResponseEntity<UserResponse> getUserById(@PathVariable Long id)`
+- `ResponseEntity<UserResponse> updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request)`
+- `ResponseEntity<UserResponse> updateUserStatus(@PathVariable Long id, @RequestParam String status)`
+- `ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request)`
+- `ResponseEntity<ApiResponse<Void>> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request)`
+
+#### TenantService
+
+Nguồn: [`TenantService`](../backend/src/main/java/com/scentstation/service/TenantService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `TenantRepository` | `tenantRepository` |
+| `TenantMapper` | `tenantMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
 
 - `List<TenantResponse> getAllTenants()`
 - `TenantResponse getTenantById(Long id)`
+- `TenantResponse updateTenant(Long id, UpdateTenantRequest request)`
 - `void validateTenantCode(String code)`
+- `TenantResponse createTenant(CreateTenantRequest request)`
 
-**`UserService`**
+```mermaid
+classDiagram
+class TenantService
+TenantService ..> TenantRepository
+TenantService ..> TenantMapper
+TenantService ..> CurrentUserService
+TenantService ..> AuditLogService
+```
 
+#### UserService
+
+Nguồn: [`UserService`](../backend/src/main/java/com/scentstation/service/UserService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `UserRepository` | `userRepository` |
+| `UserMapper` | `userMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `TenantRepository` | `tenantRepository` |
+| `RoleRepository` | `roleRepository` |
+| `PasswordEncoder` | `passwordEncoder` |
+| `PasswordService` | `passwordService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void resetPassword(Long userId, ResetPasswordRequest request)`
 - `List<UserResponse> getAllUsers()`
 - `UserResponse getUserById(Long userId)`
-
-
-## 21. REST API — endpoint hiện có trong Controller [HIỆN CÓ]
-
-Danh sách dưới đây trích từ annotation trong source, chỉ xác nhận **route đã khai báo**; không thay thế kiểm thử HTTP thực tế. Điều kiện phân quyền phải đọc `@PreAuthorize`, `SecurityConfig` và service tương ứng.
-
-| Controller | HTTP | Path | Ghi chú |
-|---|---|---|---|
-| `AuthController` | `POST` | `/api/v1/auth/login` | Route được khai báo trong source |
-| `AuthorizationTestController` | `GET` | `/api/v1/test/authorization/brand-admin` | Route được khai báo trong source |
-| `AuthorizationTestController` | `GET` | `/api/v1/test/authorization/technician` | Route được khai báo trong source |
-| `AuthorizationTestController` | `GET` | `/api/v1/test/authorization/platform-admin` | Route được khai báo trong source |
-| `HealthController` | `GET` | `/api/v1/health` | Route được khai báo trong source |
-| `TenantController` | `GET` | `/api/v1/tenants/{id}` | Route được khai báo trong source |
-| `TenantController` | `PUT` | `/api/v1/tenants/{id}` | Route được khai báo trong source |
-| `UserController` | `GET` | `/api/v1/users/{id}` | Route được khai báo trong source |
-| `UserController` | `PUT` | `/api/v1/users/{id}` | Route được khai báo trong source |
-| `UserController` | `PATCH` | `/api/v1/users/{id}/status` | Route được khai báo trong source |
-
-
-### 21.1 Luồng login theo source
+- `UserResponse updateUser(Long userId, UpdateUserRequest request)`
+- `UserResponse updateUserStatus(Long userId, String status)`
+- `UserResponse createUser(CreateUserRequest request)`
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor User
-  participant UI as Client
-  participant AC as AuthController
-  participant AS as AuthService
-  participant UR as UserRepository
-  participant JWT as JwtService
-  User->>UI: Nhập thông tin đăng nhập
-  UI->>AC: POST /api/v1/auth/login
-  AC->>AS: login(LoginRequest)
-  AS->>UR: Tra cứu người dùng
-  UR-->>AS: User / không tìm thấy
-  alt Thông tin hợp lệ
-    AS->>JWT: generateToken(...)
-    JWT-->>AS: JWT
-    AS-->>AC: AuthResponse
-    AC-->>UI: ApiResponse<AuthResponse>
-  else Sai thông tin / không hợp lệ
-    AS-->>AC: Lỗi xác thực
-    AC-->>UI: HTTP error response
-  end
+classDiagram
+class UserService
+UserService ..> UserRepository
+UserService ..> UserMapper
+UserService ..> CurrentUserService
+UserService ..> TenantRepository
+UserService ..> RoleRepository
+UserService ..> PasswordEncoder
+UserService ..> PasswordService
+UserService ..> AuditLogService
 ```
 
-### 21.2 Checklist contract API trước khi phát hành
 
-1. Xác minh phương thức HTTP và URI thực tế bằng integration test; không suy ra endpoint từ tên module.
-2. Kiểm tra mã HTTP, response envelope `ApiResponse`, validation và error mapping trong `GlobalExceptionHandler`.
-3. Xác minh token thiếu, hết hạn, chữ ký sai; role không đủ; user bị khóa; tenant không khớp.
-4. Kiểm tra danh sách và detail không tiết lộ record thuộc tenant khác; cập nhật ID chéo tenant bị từ chối.
-5. Với endpoint ghi dữ liệu, kiểm tra trùng unique key, khóa ngoại, race condition, rollback và audit.
+### 3.3 Danh mục và thiết bị
 
-## 22. Database — danh mục bảng theo `database/schema.sql`
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Quản trị có quyền; Ops theo phạm vi API |
+| Input | Địa điểm, SKU, giá, lượng mỗi lượt, máy, khe và sản phẩm |
+| Output | Danh mục đã lưu; trạng thái máy/khe |
+| Luồng | Kiểm tra liên kết tenant; xác thực giá và dung tích; lưu cấu hình; kiểm tra danh sách |
+| Ngoại lệ | Sản phẩm/địa điểm đang dùng hoặc dữ liệu không hợp lệ: từ chối thao tác không an toàn |
+| Quy tắc | Số khe hiển thị khác khóa chính slot ID; không dùng trạng thái vận hành thay heartbeat. |
 
-**Lưu ý kiểm soát chất lượng:** `schema.sql` có một số khối `CREATE TABLE IF NOT EXISTS` lặp lại trong cùng file. Cần rà soát và chuẩn hóa migration trước khi chạy trên database mới; lệnh `IF NOT EXISTS` có thể che giấu khác biệt định nghĩa giữa các khối. Bảng dưới liệt kê **tên bảng duy nhất**, không đồng nghĩa mọi bảng đã được service sử dụng.
+#### LocationController
 
-| Bảng | Vai trò dữ liệu | Nhóm nghiệp vụ |
-|---|---|---|
-| `tenants` | 01. tenants | Tenant |
-| `users` | 02. users | Identity |
-| `roles` | 03. roles | RBAC |
-| `user_roles` | 04. user roles | RBAC |
-| `locations` | 05. locations | Location |
-| `products` | 06. products | Catalog |
-| `machines` | 07. machines | Machine |
-| `machine_slots` | 08. machine slots | Machine Slot |
-| `orders` | 09. orders | Order |
-| `payments` | 10. payments | Payment |
-| `dispense_commands` | 11. dispense commands | Dispense |
-| `dispense_executions` | 12. dispense executions | Dispense |
-| `refills` | 13. refills | Inventory |
-| `inventory_transactions` | 14. inventory transactions | Inventory |
-| `sensor_readings` | 15. sensor readings | Telemetry |
-| `device_events` | 16. device events | IoT Event |
-| `alerts` | 17. alerts | Alert |
-| `maintenance_tickets` | 18. maintenance tickets | Maintenance |
-| `maintenance_logs` | 19. maintenance logs | Maintenance |
-| `audit_logs` | 20. audit logs | Audit |
-| `notifications` | 21. notifications | Notification |
+Nguồn: [`LocationController`](../backend/src/main/java/com/scentstation/controller/LocationController.java).
 
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `LocationService` | `service` |
 
-### 22.1 Ràng buộc thiết kế cần giữ
+**Giao diện phương thức khai báo:**
 
-- `tenants.code`, `users.username`, `users.email` có unique constraint theo DDL hiện tại.
-- `users.tenant_id` có thể NULL với Platform Super Admin theo chú thích schema; các truy vấn thông thường không được diễn giải NULL là quyền truy cập toàn hệ thống.
-- Với các bảng giao dịch, phải kiểm tra FK và liên kết chuỗi `tenant → location → machine → slot` trước khi ghi.
-- Không trừ tồn kho ở thời điểm tạo order hoặc gửi lệnh; chỉ hạch toán khi có kết quả phun thành công đã được xác nhận, kèm cơ chế chống ghi nhận hai lần.
-- Dùng `ddl-auto=validate`; schema changes phải được review và có script migration/rollback được kiểm tra.
+- `ResponseEntity<List<LocationResponse>> getAll(@RequestParam(required = false) @Pattern(regexp = "ACTIVE|INACTIVE", message = "status must be ACTIVE or INACTIVE") String status, @RequestParam(required = false) String name, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<LocationResponse> getById(@PathVariable Long id)`
+- `ResponseEntity<LocationResponse> create(@Valid @RequestBody CreateLocationRequest request)`
+- `ResponseEntity<LocationResponse> update(@PathVariable Long id, @Valid @RequestBody UpdateLocationRequest request)`
+- `ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id)`
 
-### 22.2 Mẫu transaction xác nhận dispense [THIẾT KẾ]
+#### MachineController
 
-```text
-Input: commandId, machineId, slotId, deviceResult
-1. Xác thực nguồn sự kiện và ánh xạ commandId tới lệnh đã phát.
-2. Bắt đầu transaction; khóa bản ghi command/execution liên quan.
-3. Nếu event đã được xử lý: trả về kết quả hiện tại, không trừ tồn kho lại.
-4. Kiểm tra state transition hợp lệ; xác minh slot và tenant liên quan.
-5. Nếu thiết bị xác nhận thành công: ghi execution SUCCESS, cập nhật số lượng tồn,
-   ghi inventory_transaction tham chiếu command/execution.
-6. Nếu thất bại: ghi FAILED và lý do; không trừ tồn kho.
-7. Nếu không xác định: ghi UNKNOWN/PENDING_RECONCILIATION; không tự phát lại lệnh.
-8. Commit; sau commit mới phát thông báo tới UI/monitoring.
-```
+Nguồn: [`MachineController`](../backend/src/main/java/com/scentstation/controller/MachineController.java).
 
-**Cần chốt trước code:** trạng thái và tên cột chính thức, mức khóa row, unique index chống trừ tồn lặp, thời gian chờ và chính sách đối soát.
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MachineService` | `machineService` |
 
-## 23. Sequence Diagram — các luồng nghiệp vụ cốt lõi [THIẾT KẾ]
+**Giao diện phương thức khai báo:**
 
-### 23.1 Tạo đơn và thanh toán
+- `ResponseEntity<List<MachineResponse>> getAllMachines(@RequestParam(required = false) String connectionStatus, @RequestParam(required = false) String operationalStatus, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<MachineResponse> getMachineById(@PathVariable Long id)`
+- `ResponseEntity<MachineResponse> createMachine(@Valid @RequestBody CreateMachineRequest request)`
+- `ResponseEntity<MachineResponse> updateMachine(@PathVariable Long id, @Valid @RequestBody UpdateMachineRequest request)`
+- `ResponseEntity<ApiResponse<Void>> deleteMachine(@PathVariable Long id)`
+- `ResponseEntity<MachineResponse> updateOperationalStatus(@PathVariable Long id, @RequestParam String status)`
+- `ResponseEntity<MachineResponse> updateConnectionStatus(@PathVariable Long id, @RequestParam String status)`
+
+#### MachineSlotController
+
+Nguồn: [`MachineSlotController`](../backend/src/main/java/com/scentstation/controller/MachineSlotController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MachineSlotService` | `machineSlotService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<MachineSlotListResponse> getSlotsByMachine(@PathVariable Long machineId)`
+- `ResponseEntity<MachineSlotResponse> getSlot(@PathVariable Long id)`
+- `ResponseEntity<MachineSlotResponse> createSlot(@PathVariable Long machineId, @Valid @RequestBody CreateMachineSlotRequest request)`
+- `ResponseEntity<MachineSlotResponse> updateSlot(@PathVariable Long id, @Valid @RequestBody UpdateMachineSlotRequest request)`
+- `ResponseEntity<MachineSlotResponse> updateSlotStatus(@PathVariable Long id, @Valid @RequestBody UpdateMachineSlotStatusRequest request)`
+- `ResponseEntity<MachineSlotResponse> disableSlot(@PathVariable Long id)`
+
+#### ProductController
+
+Nguồn: [`ProductController`](../backend/src/main/java/com/scentstation/controller/ProductController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `ProductService` | `service` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<List<ProductResponse>> getAll(@RequestParam(required = false) @Pattern(regexp = "ACTIVE|INACTIVE", message = "status must be ACTIVE or INACTIVE") String status, @RequestParam(required = false) String name, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<ProductResponse> getById(@PathVariable Long id)`
+- `ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductRequest request)`
+- `ResponseEntity<ProductResponse> update(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request)`
+- `ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id)`
+
+#### LocationService
+
+Nguồn: [`LocationService`](../backend/src/main/java/com/scentstation/service/LocationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `LocationRepository` | `locations` |
+| `TenantRepository` | `tenants` |
+| `LocationMapper` | `mapper` |
+| `CurrentUserService` | `currentUsers` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `List<LocationResponse> getAll(String status, String name, Long requestedTenantId)`
+- `LocationResponse getById(Long id)`
+- `LocationResponse create(CreateLocationRequest request)`
+- `LocationResponse update(Long id, UpdateLocationRequest request)`
+- `void delete(Long id)`
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Customer
-  participant K as Kiosk UI
-  participant O as Order API
-  participant DB as Database
-  participant P as Payment Adapter
-  Customer->>K: Chọn sản phẩm / số lần trải nghiệm
-  K->>O: Create order
-  O->>DB: Kiểm tra máy, khe, giá, khả dụng
-  DB-->>O: Snapshot hợp lệ
-  O->>DB: Lưu order PENDING_PAYMENT
-  O-->>K: Order + payment intent
-  K->>P: Chuyển đến kênh thanh toán
-  P-->>O: Callback/webhook (có xác thực)
-  O->>DB: Idempotent payment reconciliation
-  alt Thanh toán thành công
-    O->>DB: Mark PAID
-    O-->>K: Ready for dispense
-  else Chưa thanh toán / thất bại
-    O-->>K: Pending/Failed; không phun
-  end
+classDiagram
+class LocationService
+LocationService ..> LocationRepository
+LocationService ..> TenantRepository
+LocationService ..> LocationMapper
+LocationService ..> CurrentUserService
+LocationService ..> AuditLogService
 ```
 
-### 23.2 Lệnh phun, ACK và cập nhật tồn kho
+#### MachineService
+
+Nguồn: [`MachineService`](../backend/src/main/java/com/scentstation/service/MachineService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MachineRepository` | `machineRepository` |
+| `LocationRepository` | `locationRepository` |
+| `TenantRepository` | `tenantRepository` |
+| `MachineMapper` | `machineMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `List<MachineResponse> getAll(String connectionStatus, String operationalStatus, Long locationId, Long requestedTenantId)`
+- `MachineResponse getById(Long id)`
+- `MachineResponse create(CreateMachineRequest request)`
+- `MachineResponse update(Long id, UpdateMachineRequest request)`
+- `void delete(Long id)`
+- `MachineResponse updateOperationalStatus(Long id, String status)`
+- `MachineResponse updateConnectionStatus(Long id, String status)`
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  participant K as Kiosk UI
-  participant S as Dispense Service
-  participant DB as Database
-  participant MQ as MQTT Broker
-  participant D as Device/Simulator
-  K->>S: Request dispense for PAID order
-  S->>DB: Validate order, slot, tenant; reserve command ID
-  DB-->>S: Command persisted
-  S->>MQ: Publish command(commandId)
-  MQ->>D: Command
-  D->>D: Deduplicate commandId and actuate
-  D->>MQ: Result event(commandId, outcome)
-  MQ->>S: Device result
-  alt Confirmed success
-    S->>DB: Atomically record success + inventory ledger
-  else Confirmed failure
-    S->>DB: Record failure; no inventory decrement
-  else Timeout / uncertain
-    S->>DB: Mark reconciliation required
-  end
-  S-->>K: Status for polling/push
+classDiagram
+class MachineService
+MachineService ..> MachineRepository
+MachineService ..> LocationRepository
+MachineService ..> TenantRepository
+MachineService ..> MachineMapper
+MachineService ..> CurrentUserService
+MachineService ..> AuditLogService
 ```
 
-### 23.3 Quản lý máy trong tenant
+#### MachineSlotService
+
+Nguồn: [`MachineSlotService`](../backend/src/main/java/com/scentstation/service/MachineSlotService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MachineRepository` | `machineRepository` |
+| `ProductRepository` | `productRepository` |
+| `MachineSlotRepository` | `machineSlotRepository` |
+| `InventoryTransactionRepository` | `inventoryTransactionRepository` |
+| `MachineSlotMapper` | `machineSlotMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `MachineSlotListResponse getSlotsByMachine(Long machineId)`
+- `MachineSlotResponse getSlot(Long id)`
+- `MachineSlotResponse createSlot(Long machineId, CreateMachineSlotRequest request)`
+- `MachineSlotResponse updateSlot(Long id, UpdateMachineSlotRequest request)`
+- `MachineSlotResponse updateSlotStatus(Long id, String requestedStatus)`
+- `MachineSlotResponse disableSlot(Long id)`
 
 ```mermaid
-sequenceDiagram
-  actor Staff
-  participant UI as Admin UI
-  participant API as Machine Controller
-  participant SEC as JWT / RBAC
-  participant S as Machine Service
-  participant DB as Machine Repository
-  Staff->>UI: Cập nhật máy
-  UI->>API: PUT machine (JWT)
-  API->>SEC: Verify identity / role
-  SEC-->>API: tenant context
-  API->>S: updateMachine(...)
-  S->>DB: Load machine scoped by tenant
-  alt Found and valid
-    S->>DB: Validate location and constraints; save
-    S-->>API: Machine DTO
-    API-->>UI: Success
-  else Cross-tenant / not found
-    S-->>API: Controlled error
-    API-->>UI: 403/404 theo contract được chốt
-  end
+classDiagram
+class MachineSlotService
+MachineSlotService ..> MachineRepository
+MachineSlotService ..> ProductRepository
+MachineSlotService ..> MachineSlotRepository
+MachineSlotService ..> InventoryTransactionRepository
+MachineSlotService ..> MachineSlotMapper
+MachineSlotService ..> CurrentUserService
+MachineSlotService ..> AuditLogService
 ```
 
-## 24. MQTT — message model và tính tin cậy [THIẾT KẾ]
+#### ProductService
 
-File `iot/protocol/mqtt-message-contract.md` hiện chỉ xác nhận **ba topic nháp**:
+Nguồn: [`ProductService`](../backend/src/main/java/com/scentstation/service/ProductService.java).
 
-```text
-scentstation/{machineId}/status
-scentstation/{machineId}/command
-scentstation/{machineId}/event
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `ProductRepository` | `products` |
+| `TenantRepository` | `tenants` |
+| `ProductMapper` | `mapper` |
+| `CurrentUserService` | `currentUsers` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `List<ProductResponse> getAll(String status, String name, Long requestedTenantId)`
+- `ProductResponse getById(Long id)`
+- `ProductResponse create(CreateProductRequest request)`
+- `ProductResponse update(Long id, UpdateProductRequest request)`
+- `void delete(Long id)`
+
+```mermaid
+classDiagram
+class ProductService
+ProductService ..> ProductRepository
+ProductService ..> TenantRepository
+ProductService ..> ProductMapper
+ProductService ..> CurrentUserService
+ProductService ..> AuditLogService
 ```
 
-Chưa có payload JSON chính thức. Dưới đây là **đề xuất minh họa để thảo luận**, không phải contract đã thống nhất:
 
-```json
-{
-  "commandId": "uuid-generated-by-backend",
-  "machineId": "machine-id",
-  "slotId": "slot-id",
-  "action": "DISPENSE",
-  "issuedAt": "2026-11-21T10:00:00Z",
-  "expiresAt": "2026-11-21T10:00:30Z"
-}
+### 3.4 Kiosk catalog
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Khách kiosk |
+| Input | Machine ID, khe lựa chọn |
+| Output | Danh sách giá, lượng xịt, khả dụng |
+| Luồng | Tải catalog; chọn sản phẩm; kiểm tra trạng thái; hiển thị giá từ server |
+| Ngoại lệ | Máy offline hoặc khe hết/khóa: chặn mua |
+| Quy tắc | Không tin giá từ client; không dùng mock catalog thay backend. |
+
+#### KioskController
+
+Nguồn: [`KioskController`](../backend/src/main/java/com/scentstation/controller/KioskController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `KioskCatalogService` | `kioskCatalogService` |
+| `OrderService` | `orderService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<ApiResponse<List<KioskProductResponse>>> getAvailableProducts(@PathVariable Long machineId)`
+- `ApiResponse<List<KioskProductResponse>> getCatalog(@PathVariable Long machineId)`
+- `ResponseEntity<ApiResponse<CreateOrderResponse>> createOrder(@Valid @RequestBody CreateOrderRequest request)`
+- `ResponseEntity<ApiResponse<CreateOrderResponse>> getKioskOrder(@PathVariable Long orderId, @RequestHeader( value = "X-Order-Token", required = false ) String orderToken)`
+
+#### KioskCatalogService
+
+Nguồn: [`KioskCatalogService`](../backend/src/main/java/com/scentstation/service/KioskCatalogService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MachineRepository` | `machineRepository` |
+| `MachineSlotRepository` | `machineSlotRepository` |
+| `InventoryPort` | `inventoryPort` |
+| `OrderRepository` | `orderRepository` |
+
+**Giao diện phương thức khai báo:**
+
+- `List<KioskProductResponse> getAvailableProducts(Long machineId)`
+- `List<KioskProductResponse> getCatalog(Long machineId)`
+
+```mermaid
+classDiagram
+class KioskCatalogService
+KioskCatalogService ..> MachineRepository
+KioskCatalogService ..> MachineSlotRepository
+KioskCatalogService ..> InventoryPort
+KioskCatalogService ..> OrderRepository
 ```
 
-```json
-{
-  "commandId": "uuid-generated-by-backend",
-  "machineId": "machine-id",
-  "outcome": "SUCCESS",
-  "eventAt": "2026-11-21T10:00:03Z"
-}
+
+### 3.5 Tạo đơn và hết hạn
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Khách kiosk; quản lý xem đơn |
+| Input | Machine ID, slot ID, token đơn khi truy vấn |
+| Output | Đơn hàng và thời hạn thanh toán |
+| Luồng | Kiểm tra khe; tạo đơn; trả token; poll đến trạng thái kết thúc |
+| Ngoại lệ | Đơn cạnh tranh, thiếu tồn kho, hết hạn: từ chối hoặc hiển thị trạng thái thích hợp |
+| Quy tắc | Không phát lệnh xịt cho đơn chưa được xác nhận thanh toán. |
+
+#### OrderController
+
+Nguồn: [`OrderController`](../backend/src/main/java/com/scentstation/controller/OrderController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderService` | `orderService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<ApiResponse<List<OrderResponse>>> getOrders(@RequestParam(required = false) Long machineId, @RequestParam(required = false) String status)`
+- `ResponseEntity<ApiResponse<OrderResponse>> getOrder(@PathVariable Long id)`
+
+#### OrderEventHandler
+
+Nguồn: [`OrderEventHandler`](../backend/src/main/java/com/scentstation/service/OrderEventHandler.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderService` | `orderService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void onPaymentNotice(PaymentNotice notice)`
+- `void onDispenseResult(DispenseResultEvent event)`
+
+```mermaid
+classDiagram
+class OrderEventHandler
+OrderEventHandler ..> OrderService
 ```
 
-**Nguyên tắc bất biến:** mỗi command ID duy nhất; thiết bị chống thực thi lặp; callback đối chiếu đúng máy và lệnh; timeout ≠ thất bại; không phát lại lệnh có khả năng đã phun; kết quả UNKNOWN phải đối soát; sự kiện giả mạo không được hạch toán. Cần chốt QoS, retained, TLS, credential per device, topic ACL, schema version, replay window và TTL.
+#### OrderExpiryJob
 
-## 25. Frontend — thiết kế màn hình, trạng thái và quyền [THIẾT KẾ]
+Nguồn: [`OrderExpiryJob`](../backend/src/main/java/com/scentstation/service/OrderExpiryJob.java).
 
-| Nhóm màn hình | Chức năng | Dữ liệu chính | Điều kiện hiển thị |
-|---|---|---|---|
-| Login | Đăng nhập | username/password; JWT | Public |
-| Tenant dashboard | Thống kê và cấu hình thương hiệu | tenant, KPI | Platform/Brand theo quyền |
-| User management | Danh sách, sửa, khóa người dùng | users, roles, status | Theo RBAC + tenant |
-| Location catalog | CRUD địa điểm | location, tenant | Theo role và tenant |
-| Product catalog | CRUD sản phẩm | product, giá, trạng thái | Theo role và tenant |
-| Machine fleet | Danh sách/chi tiết máy | machine, connection/operation status | Theo role và tenant |
-| Slot assignment | Gắn sản phẩm vào khe | machine_slot, product, level | Theo role và tenant |
-| Kiosk selection | Chọn trải nghiệm | machine, slot, product, price | Chế độ kiosk được ủy quyền |
-| Payment status | Chờ/xác nhận thanh toán | order, payment status | Theo session/order hợp lệ |
-| Dispense status | Đang phun/thành công/lỗi | commandId, execution status | Theo session/order hợp lệ |
-| Inventory / refill | Xem tồn, nhập bổ sung | inventory, refill, ledger | Inventory staff/role được cấp |
-| Alerts / maintenance | Cảnh báo và bảo trì | event, alert, ticket | Operations/technician theo quyền |
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderService` | `orderService` |
 
-**Thiết kế UX cho Kiosk:** không cho nhấn phun hai lần trong khi trạng thái chưa xác định; luôn hiện mã tham chiếu order; hết thời gian chờ phải hiện “đang xác minh” thay vì báo thất bại chắc chắn; lỗi mạng không tự tạo đơn hoặc lệnh phun mới; màn hình idle không lộ dữ liệu người dùng trước.
+**Giao diện phương thức khai báo:**
 
-### 25.1 Component tree đề xuất
+- `void expireOrders()`
 
+```mermaid
+classDiagram
+class OrderExpiryJob
+OrderExpiryJob ..> OrderService
+```
+
+#### OrderIncidentClassifier
+
+Nguồn: [`OrderIncidentClassifier`](../backend/src/main/java/com/scentstation/service/OrderIncidentClassifier.java).
+
+**Giao diện phương thức khai báo:**
+
+- `record Incident(Code code, Team team, boolean canSynchronize, Long executionId)`
+- `Incident classify(OrderResponse order, CommandContext context, List<PaymentEvidence> ledger)`
+
+#### OrderReconciliationService
+
+Nguồn: [`OrderReconciliationService`](../backend/src/main/java/com/scentstation/service/OrderReconciliationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderRepository` | `orders` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `PaymentRepository` | `payments` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result reconcile(Long orderId, OrderReconciliationRequest request)`
+- `record Result(Long orderId, String status, boolean orderChanged, boolean inventoryChanged, String disposition)`
+
+```mermaid
+classDiagram
+class OrderReconciliationService
+OrderReconciliationService ..> OrderRepository
+OrderReconciliationService ..> MachineRepository
+OrderReconciliationService ..> MachineSlotRepository
+OrderReconciliationService ..> DispenseCommandRepository
+OrderReconciliationService ..> DispenseExecutionRepository
+OrderReconciliationService ..> PaymentRepository
+OrderReconciliationService ..> DispenseReconciliationService
+OrderReconciliationService ..> AuditLogService
+OrderReconciliationService ..> CurrentUserService
+```
+
+#### OrderRecoveryJob
+
+Nguồn: [`OrderRecoveryJob`](../backend/src/main/java/com/scentstation/service/OrderRecoveryJob.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderRepository` | `orderRepository` |
+| `StalledOrderRecoveryService` | `recovery` |
+
+**Giao diện phương thức khai báo:**
+
+- `void detectStalledOrders()`
+
+```mermaid
+classDiagram
+class OrderRecoveryJob
+OrderRecoveryJob ..> OrderRepository
+OrderRecoveryJob ..> StalledOrderRecoveryService
+```
+
+#### OrderService
+
+Nguồn: [`OrderService`](../backend/src/main/java/com/scentstation/service/OrderService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderRepository` | `orderRepository` |
+| `MachineRepository` | `machineRepository` |
+| `MachineSlotRepository` | `machineSlotRepository` |
+| `OrderMapper` | `orderMapper` |
+| `KioskTokenService` | `kioskTokenService` |
+| `CurrentUserService` | `currentUserService` |
+| `DispensePort` | `dispensePort` |
+| `InventoryPort` | `inventoryPort` |
+| `long` | `orderExpiryMinutes` |
+
+**Giao diện phương thức khai báo:**
+
+- `Optional<OrderSnapshot> findOrderById(Long orderId)`
+- `OrderSnapshot getOrderById(Long orderId)`
+- `boolean existsById(Long orderId)`
+- `CreateOrderResponse createOrder(CreateOrderRequest request)`
+- `CreateOrderResponse getKioskOrder(Long orderId, String orderToken)`
+- `List<OrderResponse> getOrders(Long machineId, String status)`
+- `OrderResponse getOrder(Long orderId)`
+- `Optional<DispenseDispatchPlan> processPaymentResult(PaymentResultEvent event)`
+- `void dispatchToIoT(DispenseDispatchPlan plan)`
+- `void markDispenseDispatchFailed(Long orderId)`
+- `void processDispenseResult(DispenseResultEvent event)`
+- `int expirePendingOrders(LocalDateTime now)`
+- `record DispenseDispatchPlan(OrderSnapshot orderSnapshot, BigDecimal volumeMl)`
+
+```mermaid
+classDiagram
+class OrderService
+OrderService ..> OrderRepository
+OrderService ..> MachineRepository
+OrderService ..> MachineSlotRepository
+OrderService ..> OrderMapper
+OrderService ..> KioskTokenService
+OrderService ..> CurrentUserService
+OrderService ..> DispensePort
+OrderService ..> InventoryPort
+OrderService ..> long
+```
+
+
+### 3.6 Thanh toán mô phỏng
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Khách kiosk; quản lý theo RBAC |
+| Input | Đơn, token, dữ liệu thanh toán demo |
+| Output | Payment và trạng thái đơn |
+| Luồng | Xác thực phiên và cấu hình demo; xử lý giao dịch; cập nhật trạng thái; theo dõi lệnh |
+| Ngoại lệ | Sai token, callback trùng, hết hạn hoặc sai số tiền: xử lý theo guard |
+| Quy tắc | Không chuyển tiền thật; không tính giao dịch mock là doanh thu thật. |
+
+#### MockPaymentController
+
+Nguồn: [`MockPaymentController`](../backend/src/main/java/com/scentstation/controller/MockPaymentController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `PaymentService` | `paymentService` |
+| `MockPaymentProvider` | `provider` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<PaymentResponse> callback(@RequestBody MockPaymentCallbackRequest request)`
+
+#### PaymentController
+
+Nguồn: [`PaymentController`](../backend/src/main/java/com/scentstation/controller/PaymentController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `PaymentService` | `paymentService` |
+| `KioskTokenService` | `kioskTokenService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<PaymentResponse> createKioskPayment(@PathVariable Long orderId, @RequestHeader( value = "X-Order-Token", required = false ) String orderToken)`
+- `java.util.Map<String, Boolean> kioskDemoCapability(@PathVariable Long machineId)`
+- `ResponseEntity<PaymentResponse> simulateKioskPayment(@PathVariable Long orderId, @RequestHeader(value = "X-Order-Token", required = false) String orderToken)`
+- `ResponseEntity<List<PaymentResponse>> getKioskPayments(@PathVariable Long orderId, @RequestHeader( value = "X-Order-Token", required = false ) String orderToken, @RequestParam(required = false) PaymentStatus status)`
+- `ResponseEntity<List<PaymentResponse>> getPayments(@RequestParam(required = false) Long orderId, @RequestParam(required = false) PaymentStatus status)`
+- `ResponseEntity<PaymentResponse> getPayment(@PathVariable Long id)`
+
+#### PaymentService
+
+Nguồn: [`PaymentService`](../backend/src/main/java/com/scentstation/service/PaymentService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `PaymentRepository` | `paymentRepository` |
+| `OrderRepository` | `orderRepository` |
+| `PaymentMapper` | `paymentMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `ApplicationEventPublisher` | `eventPublisher` |
+
+**Giao diện phương thức khai báo:**
+
+- `PaymentView createPayment(Long orderId)`
+- `PaymentView simulateKioskPayment(Long orderId, Long demoMachineId)`
+- `PaymentView processManagementCallback(PaymentNotice notice)`
+- `PaymentView processCallback(PaymentNotice notice)`
+- `List<Payment> findPayments(Long orderId, PaymentStatus status)`
+- `List<Payment> findPaymentsForKiosk(Long orderId,PaymentStatus status)`
+- `Payment getPayment(Long id)`
+
+```mermaid
+classDiagram
+class PaymentService
+PaymentService ..> PaymentRepository
+PaymentService ..> OrderRepository
+PaymentService ..> PaymentMapper
+PaymentService ..> CurrentUserService
+PaymentService ..> ApplicationEventPublisher
+```
+
+
+### 3.8 Điều khiển xịt
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Backend và IoT |
+| Input | Command UUID, máy, khe, lượng yêu cầu; ACK/RESULT |
+| Output | Trạng thái lệnh, execution, biến động tồn |
+| Luồng | Ghi command; dispatch MQTT; nhận ACK/RESULT; xử lý kết quả; cập nhật đơn |
+| Ngoại lệ | Timeout/mất kết nối: giữ UNCERTAIN khi chưa rõ; không tự phát lệnh mới |
+| Quy tắc | Kiểm tra định danh, chống xử lý trùng, không trừ kho hai lần. |
+
+#### DispenseController
+
+Nguồn: [`DispenseController`](../backend/src/main/java/com/scentstation/controller/DispenseController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseService` | `dispenseService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<List<DispenseCommandResponse>> list(@RequestParam(required = false) Long machineId, @RequestParam(required = false) DispenseCommandStatus status)`
+- `ResponseEntity<DispenseCommandResponse> get(@PathVariable Long id)`
+- `ResponseEntity<DispenseExecutionResponse> getExecution(@PathVariable Long id)`
+
+#### DispenseDispatchWorker
+
+Nguồn: [`DispenseDispatchWorker`](../backend/src/main/java/com/scentstation/service/DispenseDispatchWorker.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commandRepository` |
+| `DispenseService` | `dispenseService` |
+| `ObjectProvider<DispensePublisher>` | `publisherProvider` |
+
+**Giao diện phương thức khai báo:**
+
+- `void dispatchPendingCommands()`
+- `void dispatch(DispenseCommand command, DispensePublisher publisher)`
+
+```mermaid
+classDiagram
+class DispenseDispatchWorker
+DispenseDispatchWorker ..> DispenseCommandRepository
+DispenseDispatchWorker ..> DispenseService
+```
+
+#### DispenseEventHandler
+
+Nguồn: [`DispenseEventHandler`](../backend/src/main/java/com/scentstation/service/DispenseEventHandler.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseService` | `dispenseService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void onDeviceAck(DeviceAck ack)`
+- `void onDeviceResult(DeviceResult result)`
+- `DispenseExecution handleResult(DispenseNotice notice)`
+
+```mermaid
+classDiagram
+class DispenseEventHandler
+DispenseEventHandler ..> DispenseService
+```
+
+#### DispenseReconciliationService
+
+Nguồn: [`DispenseReconciliationService`](../backend/src/main/java/com/scentstation/service/DispenseReconciliationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `DeviceEventRepository` | `events` |
+| `InventoryPort` | `inventory` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result reconcile(Long id, DispenseReconciliationRequest request)`
+- `record Result(Long commandId, Long executionId, String status, boolean inventoryChanged, boolean slotHasUnreconciledCommands)`
+
+```mermaid
+classDiagram
+class DispenseReconciliationService
+DispenseReconciliationService ..> DispenseCommandRepository
+DispenseReconciliationService ..> DispenseExecutionRepository
+DispenseReconciliationService ..> MachineRepository
+DispenseReconciliationService ..> MachineSlotRepository
+DispenseReconciliationService ..> OrderRepository
+DispenseReconciliationService ..> DeviceEventRepository
+DispenseReconciliationService ..> InventoryPort
+DispenseReconciliationService ..> AuditLogService
+DispenseReconciliationService ..> CurrentUserService
+```
+
+#### DispenseService
+
+Nguồn: [`DispenseService`](../backend/src/main/java/com/scentstation/service/DispenseService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commandRepository` |
+| `DispenseExecutionRepository` | `executionRepository` |
+| `OrderRepository` | `orderRepository` |
+| `MachineRepository` | `machineRepository` |
+| `MachineSlotRepository` | `slotRepository` |
+| `CurrentUserService` | `currentUserService` |
+| `InventoryPort` | `inventoryPort` |
+
+**Giao diện phương thức khai báo:**
+
+- `void setApplicationEventPublisher(ApplicationEventPublisher publisher)`
+- `CommandView createCommand(DispenseRequest request)`
+- `List<DispenseCommand> findCommands(Long machineId, DispenseCommandStatus status)`
+- `DispenseCommand getCommand(Long id)`
+- `LocalDateTime getAcknowledgedAt(Long id)`
+- `DispenseExecution getExecution(Long commandId)`
+- `DispenseCommand claimForDispatch(Long id)`
+- `void acknowledge(String token, Long machineId)`
+- `DispenseExecution recordNotice(DispenseNotice notice)`
+- `void markUncertain(DispenseCommand command)`
+- `void cancelExpiredPending(Long id,LocalDateTime cutoff)`
+- `void markTimedOut(Long id,LocalDateTime cutoff)`
+
+```mermaid
+classDiagram
+class DispenseService
+DispenseService ..> DispenseCommandRepository
+DispenseService ..> DispenseExecutionRepository
+DispenseService ..> OrderRepository
+DispenseService ..> MachineRepository
+DispenseService ..> MachineSlotRepository
+DispenseService ..> CurrentUserService
+DispenseService ..> InventoryPort
+```
+
+#### DispenseTimeoutJob
+
+Nguồn: [`DispenseTimeoutJob`](../backend/src/main/java/com/scentstation/service/DispenseTimeoutJob.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commandRepository` |
+| `DispenseService` | `dispenseService` |
+| `Duration` | `timeout` |
+
+**Giao diện phương thức khai báo:**
+
+- `void markTimedOutCommands()`
+- `void cancelExpiredPendingCommands()`
+
+```mermaid
+classDiagram
+class DispenseTimeoutJob
+DispenseTimeoutJob ..> DispenseCommandRepository
+DispenseTimeoutJob ..> DispenseService
+DispenseTimeoutJob ..> Duration
+```
+
+#### OrderEventHandler
+
+Nguồn: [`OrderEventHandler`](../backend/src/main/java/com/scentstation/service/OrderEventHandler.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderService` | `orderService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void onPaymentNotice(PaymentNotice notice)`
+- `void onDispenseResult(DispenseResultEvent event)`
+
+```mermaid
+classDiagram
+class OrderEventHandler
+OrderEventHandler ..> OrderService
+```
+
+
+### 3.9 Giám sát và cảnh báo
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Ops, Brand, Tech, Inventory theo quyền |
+| Input | Heartbeat, telemetry, bộ lọc cảnh báo |
+| Output | Kết nối, cảnh báo và dữ liệu cảm biến |
+| Luồng | Nhận MQTT; lưu dữ liệu; đánh giá offline/tồn kho; hiển thị việc cần xử lý |
+| Ngoại lệ | Telemetry cũ hoặc sai identity: không dùng làm bằng chứng mới |
+| Quy tắc | Tồn kho ghi sổ và cảm biến là hai nguồn cần đối chiếu. |
+
+#### AlertController
+
+Nguồn: [`AlertController`](../backend/src/main/java/com/scentstation/controller/AlertController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `AlertService` | `alertService` |
+| `CurrentUserService` | `currentUserService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<Page<AlertResponse>> listAlerts(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) AlertStatus status, @RequestParam(required = false) Long machineId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) AlertType type, @RequestParam(required = false) String severity, @RequestParam(required = false) String search, Pageable pageable)`
+- `List<AlertMachineOption> machineOptions(@RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<AlertResponse> acknowledge(@PathVariable Long id)`
+- `ResponseEntity<AlertResponse> resolve(@PathVariable Long id, Authentication authentication)`
+- `ResponseEntity<AlertResponse> dismiss(@PathVariable Long id, Authentication authentication)`
+
+#### MonitoringController
+
+Nguồn: [`MonitoringController`](../backend/src/main/java/com/scentstation/controller/MonitoringController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MonitoringService` | `monitoringService` |
+| `CurrentUserService` | `currentUserService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<MonitoringOverviewResponse> getOverview(@RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<MachineMonitoringResponse> getMachineMonitoring(@PathVariable Long machineId, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<Page<SensorReadingResponse>> getSensorReadings(@PathVariable Long machineId, @RequestParam(required = false) Long tenantId, Pageable pageable)`
+- `ResponseEntity<Page<DeviceEventResponse>> getDeviceEvents(@PathVariable Long machineId, @RequestParam(required = false) Long tenantId, Pageable pageable)`
+
+#### AlertAccessPolicy
+
+Nguồn: [`AlertAccessPolicy`](../backend/src/main/java/com/scentstation/service/AlertAccessPolicy.java).
+
+**Giao diện phương thức khai báo:**
+
+- `boolean canResolve(Set<String> roles, AlertType type)`
+- `boolean canDismiss(Set<String> roles)`
+
+#### AlertService
+
+Nguồn: [`AlertService`](../backend/src/main/java/com/scentstation/service/AlertService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `AlertRepository` | `alertRepository` |
+| `MonitoringMapper` | `mapper` |
+| `MonitoringLockRepository` | `lockRepository` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `Alert createIfAbsent(Machine machine, MachineSlot slot, AlertType type, String message)`
+- `Alert createIfAbsent(Machine machine, MachineSlot slot, AlertType type, String message, DeviceEvent deviceEvent, String severity)`
+- `void resolveByType(Machine machine, AlertType type)`
+- `void resolveBySlotAndType(Machine machine, MachineSlot slot, AlertType type)`
+- `Page<AlertResponse> getAlerts(Long tenantId, AlertStatus status, Long machineId, Pageable pageable)`
+- `Page<AlertResponse> searchAlerts(Long tenantId, AlertStatus status, Long machineId, Long locationId, AlertType type, String severity, String search, Pageable pageable)`
+- `List<com.scentstation.dto.response.AlertMachineOption> machineOptions(Long tenantId)`
+- `AlertResponse acknowledge(Long alertId, Long tenantId, Long userId)`
+- `AlertResponse resolve(Long alertId, Long tenantId, Long userId, Set<String> roles)`
+- `AlertResponse dismiss(Long alertId, Long tenantId, Long userId, Set<String> roles)`
+
+```mermaid
+classDiagram
+class AlertService
+AlertService ..> AlertRepository
+AlertService ..> MonitoringMapper
+AlertService ..> MonitoringLockRepository
+AlertService ..> AuditLogService
+```
+
+#### MonitoringService
+
+Nguồn: [`MonitoringService`](../backend/src/main/java/com/scentstation/service/MonitoringService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MonitoringLockRepository` | `lockRepository` |
+| `MachineSlotRepository` | `machineSlotRepository` |
+| `SensorReadingRepository` | `sensorReadingRepository` |
+| `DeviceEventRepository` | `deviceEventRepository` |
+| `AlertRepository` | `alertRepository` |
+| `AlertService` | `alertService` |
+| `MonitoringMapper` | `mapper` |
+
+**Giao diện phương thức khai báo:**
+
+- `void processHeartbeat(Heartbeat hb)`
+- `void processTelemetry(Telemetry telemetry)`
+- `void processDeviceFault(DeviceFault fault)`
+- `void processDeviceAck(DeviceAck ack)`
+- `void processDeviceResult(DeviceResult result)`
+- `MonitoringOverviewResponse getOverview(Long tenantId)`
+- `MachineMonitoringResponse getMachineMonitoring(Long machineId, Long tenantId)`
+- `Page<SensorReadingResponse> getSensorReadings(Long machineId, Long tenantId, Pageable pageable)`
+- `Page<DeviceEventResponse> getDeviceEvents(Long machineId, Long tenantId, Pageable pageable)`
+
+```mermaid
+classDiagram
+class MonitoringService
+MonitoringService ..> MonitoringLockRepository
+MonitoringService ..> MachineSlotRepository
+MonitoringService ..> SensorReadingRepository
+MonitoringService ..> DeviceEventRepository
+MonitoringService ..> AlertRepository
+MonitoringService ..> AlertService
+MonitoringService ..> MonitoringMapper
+```
+
+#### StockAlertService
+
+Nguồn: [`StockAlertService`](../backend/src/main/java/com/scentstation/service/StockAlertService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MonitoringLockRepository` | `monitoringLockRepository` |
+| `InventoryLockRepository` | `inventoryLockRepository` |
+| `AlertService` | `alertService` |
+
+**Giao diện phương thức khai báo:**
+
+- `void reconcileSlot(Long machineId, Long slotId)`
+
+```mermaid
+classDiagram
+class StockAlertService
+StockAlertService ..> MonitoringLockRepository
+StockAlertService ..> InventoryLockRepository
+StockAlertService ..> AlertService
+```
+
+
+### 3.10 Đối soát
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Quản lý có quyền |
+| Input | Order/command ID, bằng chứng và lý do |
+| Output | Quyết định đối soát và audit |
+| Luồng | Mở sự cố; tra dữ liệu; kiểm tra bằng chứng; xử lý theo trạng thái |
+| Ngoại lệ | Thiếu bằng chứng: giữ REVIEW/UNCERTAIN; không khẳng định thất bại vì timeout |
+| Quy tắc | Không xịt lại để xử lý sự cố cũ. |
+
+#### ReconciliationController
+
+Nguồn: [`ReconciliationController`](../backend/src/main/java/com/scentstation/controller/ReconciliationController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `ReconciliationQueryService` | `queries` |
+| `OrderReconciliationService` | `orders` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+
+**Giao diện phương thức khai báo:**
+
+- `ApiResponse<ReconciliationQueryService.OrderContext> order(@PathVariable Long id)`
+- `ApiResponse<OrderReconciliationService.Result> reconcileOrder(@PathVariable Long id, @Valid @RequestBody OrderReconciliationRequest request)`
+- `ApiResponse<ReconciliationQueryService.CommandContext> command(@PathVariable Long id)`
+- `ApiResponse<DispenseReconciliationService.Result> reconcileCommand(@PathVariable Long id, @Valid @RequestBody DispenseReconciliationRequest request)`
+- `ApiResponse<Page<AuditLogResponse>> history(@RequestParam String type, @RequestParam(required = false) Long entityId, @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size)`
+- `ResponseEntity<ApiResponse<Void>> invalidBody(HttpMessageNotReadableException ex)`
+
+#### DispenseReconciliationService
+
+Nguồn: [`DispenseReconciliationService`](../backend/src/main/java/com/scentstation/service/DispenseReconciliationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `DeviceEventRepository` | `events` |
+| `InventoryPort` | `inventory` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result reconcile(Long id, DispenseReconciliationRequest request)`
+- `record Result(Long commandId, Long executionId, String status, boolean inventoryChanged, boolean slotHasUnreconciledCommands)`
+
+```mermaid
+classDiagram
+class DispenseReconciliationService
+DispenseReconciliationService ..> DispenseCommandRepository
+DispenseReconciliationService ..> DispenseExecutionRepository
+DispenseReconciliationService ..> MachineRepository
+DispenseReconciliationService ..> MachineSlotRepository
+DispenseReconciliationService ..> OrderRepository
+DispenseReconciliationService ..> DeviceEventRepository
+DispenseReconciliationService ..> InventoryPort
+DispenseReconciliationService ..> AuditLogService
+DispenseReconciliationService ..> CurrentUserService
+```
+
+#### OrderIncidentClassifier
+
+Nguồn: [`OrderIncidentClassifier`](../backend/src/main/java/com/scentstation/service/OrderIncidentClassifier.java).
+
+**Giao diện phương thức khai báo:**
+
+- `record Incident(Code code, Team team, boolean canSynchronize, Long executionId)`
+- `Incident classify(OrderResponse order, CommandContext context, List<PaymentEvidence> ledger)`
+
+#### OrderReconciliationService
+
+Nguồn: [`OrderReconciliationService`](../backend/src/main/java/com/scentstation/service/OrderReconciliationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderRepository` | `orders` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `PaymentRepository` | `payments` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result reconcile(Long orderId, OrderReconciliationRequest request)`
+- `record Result(Long orderId, String status, boolean orderChanged, boolean inventoryChanged, String disposition)`
+
+```mermaid
+classDiagram
+class OrderReconciliationService
+OrderReconciliationService ..> OrderRepository
+OrderReconciliationService ..> MachineRepository
+OrderReconciliationService ..> MachineSlotRepository
+OrderReconciliationService ..> DispenseCommandRepository
+OrderReconciliationService ..> DispenseExecutionRepository
+OrderReconciliationService ..> PaymentRepository
+OrderReconciliationService ..> DispenseReconciliationService
+OrderReconciliationService ..> AuditLogService
+OrderReconciliationService ..> CurrentUserService
+```
+
+#### ReconciliationQueryService
+
+Nguồn: [`ReconciliationQueryService`](../backend/src/main/java/com/scentstation/service/ReconciliationQueryService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderService` | `orders` |
+| `DispenseService` | `dispense` |
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `PaymentRepository` | `payments` |
+| `DeviceEventRepository` | `events` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `OrderContext order(Long id)`
+- `CommandContext command(Long id)`
+- `record OrderContext(OrderResponse order, CommandContext dispense, List<PaymentEvidence> payments, OrderIncidentClassifier.Incident incident)`
+- `record CommandContext(DispenseCommandResponse command, DispenseExecutionResponse execution, List<DeviceEvidence> deviceEvidence, boolean moreDeviceEvidence)`
+- `record DeviceEvidence(Long id, String outcome, BigDecimal actualVolumeMl, LocalDateTime occurredAt)`
+- `record PaymentEvidence(Long id, String status, BigDecimal amount, String currency, String provider, LocalDateTime paidAt)`
+
+```mermaid
+classDiagram
+class ReconciliationQueryService
+ReconciliationQueryService ..> OrderService
+ReconciliationQueryService ..> DispenseService
+ReconciliationQueryService ..> DispenseCommandRepository
+ReconciliationQueryService ..> DispenseExecutionRepository
+ReconciliationQueryService ..> PaymentRepository
+ReconciliationQueryService ..> DeviceEventRepository
+ReconciliationQueryService ..> CurrentUserService
+```
+
+
+### 3.11 Xác minh kỹ thuật
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Brand/Ops yêu cầu; Tech được giao; quản lý quyết định |
+| Input | Command ID, phiếu, outcome, lượng thực tế, mô tả bằng chứng |
+| Output | Biên bản và quyết định |
+| Luồng | Yêu cầu; phân công; tra UUID; gửi biên bản; duyệt hoặc từ chối |
+| Ngoại lệ | Không có local record: ghi UNKNOWN nếu chưa đủ bằng chứng; không dùng Last Result cũ |
+| Quy tắc | Tech không tự hoàn tiền; quyết định phải có audit. |
+
+#### TechnicalVerificationController
+
+Nguồn: [`TechnicalVerificationController`](../backend/src/main/java/com/scentstation/controller/TechnicalVerificationController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `TechnicalVerificationService` | `submissions` |
+| `TechnicalVerificationApprovalService` | `approvals` |
+| `TechnicalVerificationQueryService` | `queries` |
+
+**Giao diện phương thức khai báo:**
+
+- `ApiResponse<Page<TechnicalVerificationQueryService.ReportView>> list(@PathVariable Long id, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size)`
+- `ApiResponse<TechnicalVerificationQueryService.SubmittedView> submit(@PathVariable Long id, @Valid @RequestBody TechnicalVerificationRequest request)`
+- `ApiResponse<TechnicalVerificationApprovalService.Result> decide(@PathVariable Long id, @PathVariable Long verificationId, @Valid @RequestBody TechnicalVerificationDecisionRequest request)`
+- `ResponseEntity<ApiResponse<Void>> invalidBody(HttpMessageNotReadableException ex)`
+
+#### VerificationRequestController
+
+Nguồn: [`VerificationRequestController`](../backend/src/main/java/com/scentstation/controller/VerificationRequestController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `VerificationRequestService` | `service` |
+
+**Giao diện phương thức khai báo:**
+
+- `ApiResponse<MaintenanceTicketResponse> request(@PathVariable Long id)`
+
+#### TechnicalVerificationApprovalService
+
+Nguồn: [`TechnicalVerificationApprovalService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationApprovalService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `AuditLogRepository` | `records` |
+| `MaintenanceLogRepository` | `logs` |
+| `MaintenanceTicketRepository` | `tickets` |
+| `DeviceEventRepository` | `events` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result decide(Long commandId, Long reportId, TechnicalVerificationDecisionRequest request)`
+- `record Result(Long reportId, Long decisionAuditId, String decision, String commandStatus, Long executionId, boolean inventoryChanged)`
+
+```mermaid
+classDiagram
+class TechnicalVerificationApprovalService
+TechnicalVerificationApprovalService ..> DispenseCommandRepository
+TechnicalVerificationApprovalService ..> MachineRepository
+TechnicalVerificationApprovalService ..> MachineSlotRepository
+TechnicalVerificationApprovalService ..> OrderRepository
+TechnicalVerificationApprovalService ..> AuditLogRepository
+TechnicalVerificationApprovalService ..> MaintenanceLogRepository
+TechnicalVerificationApprovalService ..> MaintenanceTicketRepository
+TechnicalVerificationApprovalService ..> DeviceEventRepository
+TechnicalVerificationApprovalService ..> DispenseReconciliationService
+TechnicalVerificationApprovalService ..> AuditLogService
+TechnicalVerificationApprovalService ..> CurrentUserService
+```
+
+#### TechnicalVerificationQueryService
+
+Nguồn: [`TechnicalVerificationQueryService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationQueryService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseService` | `dispense` |
+| `AuditLogRepository` | `records` |
+| `MaintenanceLogRepository` | `logs` |
+| `MaintenanceTicketRepository` | `tickets` |
+| `CurrentUserService` | `users` |
+| `UserRepository` | `userRepository` |
+
+**Giao diện phương thức khai báo:**
+
+- `Page<ReportView> list(Long commandId, int page, int size)`
+- `SubmittedView submitted(AuditLog report)`
+- `record SubmittedView(Long reportId, Long commandId, String status, LocalDateTime createdAt)`
+- `record ReportView(Long reportId, Long commandId, Long technicianId, Long maintenanceLogId, Long maintenanceTicketId, String evidenceDescription, String outcome, BigDecimal actualVolumeMl, String status, LocalDateTime createdAt, Long reviewerId, LocalDateTime decidedAt, String rejectionReason, String technicianName, String reviewerName, String maintenanceTicketTitle)`
+
+```mermaid
+classDiagram
+class TechnicalVerificationQueryService
+TechnicalVerificationQueryService ..> DispenseService
+TechnicalVerificationQueryService ..> AuditLogRepository
+TechnicalVerificationQueryService ..> MaintenanceLogRepository
+TechnicalVerificationQueryService ..> MaintenanceTicketRepository
+TechnicalVerificationQueryService ..> CurrentUserService
+TechnicalVerificationQueryService ..> UserRepository
+```
+
+#### TechnicalVerificationService
+
+Nguồn: [`TechnicalVerificationService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `MaintenanceLogRepository` | `logs` |
+| `MaintenanceTicketRepository` | `tickets` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `AuditLog submit(Long commandId, TechnicalVerificationRequest request)`
+
+```mermaid
+classDiagram
+class TechnicalVerificationService
+TechnicalVerificationService ..> DispenseCommandRepository
+TechnicalVerificationService ..> MachineRepository
+TechnicalVerificationService ..> MachineSlotRepository
+TechnicalVerificationService ..> OrderRepository
+TechnicalVerificationService ..> MaintenanceLogRepository
+TechnicalVerificationService ..> MaintenanceTicketRepository
+TechnicalVerificationService ..> AuditLogService
+TechnicalVerificationService ..> CurrentUserService
+```
+
+#### VerificationRequestService
+
+Nguồn: [`VerificationRequestService`](../backend/src/main/java/com/scentstation/service/VerificationRequestService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `CurrentUserService` | `current` |
+| `DispenseCommandRepository` | `commands` |
+| `MachineRepository` | `machines` |
+| `MaintenanceTicketService` | `maintenance` |
+
+**Giao diện phương thức khai báo:**
+
+- `MaintenanceTicketResponse request(Long id)`
+
+```mermaid
+classDiagram
+class VerificationRequestService
+VerificationRequestService ..> CurrentUserService
+VerificationRequestService ..> DispenseCommandRepository
+VerificationRequestService ..> MachineRepository
+VerificationRequestService ..> MaintenanceTicketService
+```
+
+
+### 3.12 Hoàn tiền hỗ trợ
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Ops/Platform với UNKNOWN theo guard |
+| Input | Biên bản, payment, quyết định, bằng chứng phục hồi |
+| Output | Đơn/payment REFUNDED nếu hợp lệ |
+| Luồng | Kiểm tra trạng thái và điều kiện; ghi hoàn mock; giữ kết quả vật lý chưa xác định |
+| Ngoại lệ | Không đủ điều kiện: không thay đổi tài chính |
+| Quy tắc | Không gọi gateway thật; không tự đổi UNCERTAIN thành FAILED. |
+
+#### PaymentController
+
+Nguồn: [`PaymentController`](../backend/src/main/java/com/scentstation/controller/PaymentController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `PaymentService` | `paymentService` |
+| `KioskTokenService` | `kioskTokenService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<PaymentResponse> createKioskPayment(@PathVariable Long orderId, @RequestHeader( value = "X-Order-Token", required = false ) String orderToken)`
+- `java.util.Map<String, Boolean> kioskDemoCapability(@PathVariable Long machineId)`
+- `ResponseEntity<PaymentResponse> simulateKioskPayment(@PathVariable Long orderId, @RequestHeader(value = "X-Order-Token", required = false) String orderToken)`
+- `ResponseEntity<List<PaymentResponse>> getKioskPayments(@PathVariable Long orderId, @RequestHeader( value = "X-Order-Token", required = false ) String orderToken, @RequestParam(required = false) PaymentStatus status)`
+- `ResponseEntity<List<PaymentResponse>> getPayments(@RequestParam(required = false) Long orderId, @RequestParam(required = false) PaymentStatus status)`
+- `ResponseEntity<PaymentResponse> getPayment(@PathVariable Long id)`
+
+#### OrderReconciliationService
+
+Nguồn: [`OrderReconciliationService`](../backend/src/main/java/com/scentstation/service/OrderReconciliationService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `OrderRepository` | `orders` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `PaymentRepository` | `payments` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result reconcile(Long orderId, OrderReconciliationRequest request)`
+- `record Result(Long orderId, String status, boolean orderChanged, boolean inventoryChanged, String disposition)`
+
+```mermaid
+classDiagram
+class OrderReconciliationService
+OrderReconciliationService ..> OrderRepository
+OrderReconciliationService ..> MachineRepository
+OrderReconciliationService ..> MachineSlotRepository
+OrderReconciliationService ..> DispenseCommandRepository
+OrderReconciliationService ..> DispenseExecutionRepository
+OrderReconciliationService ..> PaymentRepository
+OrderReconciliationService ..> DispenseReconciliationService
+OrderReconciliationService ..> AuditLogService
+OrderReconciliationService ..> CurrentUserService
+```
+
+#### PaymentService
+
+Nguồn: [`PaymentService`](../backend/src/main/java/com/scentstation/service/PaymentService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `PaymentRepository` | `paymentRepository` |
+| `OrderRepository` | `orderRepository` |
+| `PaymentMapper` | `paymentMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `ApplicationEventPublisher` | `eventPublisher` |
+
+**Giao diện phương thức khai báo:**
+
+- `PaymentView createPayment(Long orderId)`
+- `PaymentView simulateKioskPayment(Long orderId, Long demoMachineId)`
+- `PaymentView processManagementCallback(PaymentNotice notice)`
+- `PaymentView processCallback(PaymentNotice notice)`
+- `List<Payment> findPayments(Long orderId, PaymentStatus status)`
+- `List<Payment> findPaymentsForKiosk(Long orderId,PaymentStatus status)`
+- `Payment getPayment(Long id)`
+
+```mermaid
+classDiagram
+class PaymentService
+PaymentService ..> PaymentRepository
+PaymentService ..> OrderRepository
+PaymentService ..> PaymentMapper
+PaymentService ..> CurrentUserService
+PaymentService ..> ApplicationEventPublisher
+```
+
+#### TechnicalVerificationApprovalService
+
+Nguồn: [`TechnicalVerificationApprovalService`](../backend/src/main/java/com/scentstation/service/TechnicalVerificationApprovalService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `AuditLogRepository` | `records` |
+| `MaintenanceLogRepository` | `logs` |
+| `MaintenanceTicketRepository` | `tickets` |
+| `DeviceEventRepository` | `events` |
+| `DispenseReconciliationService` | `dispense` |
+| `AuditLogService` | `audit` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `Result decide(Long commandId, Long reportId, TechnicalVerificationDecisionRequest request)`
+- `record Result(Long reportId, Long decisionAuditId, String decision, String commandStatus, Long executionId, boolean inventoryChanged)`
+
+```mermaid
+classDiagram
+class TechnicalVerificationApprovalService
+TechnicalVerificationApprovalService ..> DispenseCommandRepository
+TechnicalVerificationApprovalService ..> MachineRepository
+TechnicalVerificationApprovalService ..> MachineSlotRepository
+TechnicalVerificationApprovalService ..> OrderRepository
+TechnicalVerificationApprovalService ..> AuditLogRepository
+TechnicalVerificationApprovalService ..> MaintenanceLogRepository
+TechnicalVerificationApprovalService ..> MaintenanceTicketRepository
+TechnicalVerificationApprovalService ..> DeviceEventRepository
+TechnicalVerificationApprovalService ..> DispenseReconciliationService
+TechnicalVerificationApprovalService ..> AuditLogService
+TechnicalVerificationApprovalService ..> CurrentUserService
+```
+
+
+### 3.13 Phục hồi khe
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Quản lý có quyền |
+| Input | Command, máy, telemetry, ledger |
+| Output | Bản ghi phục hồi và giải phóng khóa khi hợp lệ |
+| Luồng | Đưa máy bảo trì; kiểm tra an toàn; đối chiếu dung tích; ghi phục hồi |
+| Ngoại lệ | Máy offline, thiếu bằng chứng an toàn hoặc tồn lệch: giữ khóa |
+| Quy tắc | Không phát lại lệnh cũ; phục hồi không tự hoàn tiền. |
+
+#### SlotRecoveryController
+
+Nguồn: [`SlotRecoveryController`](../backend/src/main/java/com/scentstation/controller/SlotRecoveryController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `SlotRecoveryService` | `service` |
+
+#### SlotRecoveryService
+
+Nguồn: [`SlotRecoveryService`](../backend/src/main/java/com/scentstation/service/SlotRecoveryService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DispenseCommandRepository` | `commands` |
+| `DispenseExecutionRepository` | `executions` |
+| `MachineRepository` | `machines` |
+| `MachineSlotRepository` | `slots` |
+| `OrderRepository` | `orders` |
+| `InventoryLockRepository` | `inventory` |
+| `SensorReadingRepository` | `sensors` |
+| `DeviceEventRepository` | `events` |
+| `AuditLogService` | `audit` |
+| `AuditLogRepository` | `logs` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `record Request(Long readingId, BigDecimal expectedVolumeMl, Boolean deviceChecked, Boolean oldCommandCannotExecute, String note)`
+- `record State(Long commandId, Long slotId, String commandStatus, String operationalStatus, BigDecimal backendVolumeMl, Long readingId, BigDecimal measuredVolumeMl, boolean fresh, boolean recovered, boolean slotLocked, Long auditId, String blockedReason)`
+- `State inspect(Long id)`
+- `State recover(Long id, Request r)`
+
+```mermaid
+classDiagram
+class SlotRecoveryService
+SlotRecoveryService ..> DispenseCommandRepository
+SlotRecoveryService ..> DispenseExecutionRepository
+SlotRecoveryService ..> MachineRepository
+SlotRecoveryService ..> MachineSlotRepository
+SlotRecoveryService ..> OrderRepository
+SlotRecoveryService ..> InventoryLockRepository
+SlotRecoveryService ..> SensorReadingRepository
+SlotRecoveryService ..> DeviceEventRepository
+SlotRecoveryService ..> AuditLogService
+SlotRecoveryService ..> AuditLogRepository
+SlotRecoveryService ..> CurrentUserService
+```
+
+
+### 3.14 Nạp nước hoa có xác minh
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Inventory Staff, Brand, Ops, Platform theo API |
+| Input | Slot ID, lượng bổ sung, sản phẩm và dung tích dự kiến, xác nhận thực tế |
+| Output | Phiếu refill, tồn kho và trạng thái khe |
+| Luồng | Khóa khe còn nước; nạp thực tế; lấy telemetry mới; xác nhận; ghi sổ và mở bán |
+| Ngoại lệ | Telemetry cũ/lệch, vượt sức chứa, đơn đang chạy hoặc request timeout: không tự nạp lại |
+| Quy tắc | DISABLED + audit marker; khe EMPTY đã chặn bán; hủy khóa chỉ khi chưa nạp và có bằng chứng phù hợp. |
+
+#### InventoryController
+
+Nguồn: [`InventoryController`](../backend/src/main/java/com/scentstation/controller/InventoryController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `InventoryService` | `inventoryService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<List<InventoryResponse>> getInventory(@RequestParam(required = false) Long machineId)`
+- `ResponseEntity<InventoryResponse> getSlotInventory(@PathVariable Long slotId)`
+- `ResponseEntity<List<InventoryTransactionResponse>> getTransactions(@PathVariable Long slotId, @RequestParam(required = false) Integer limit)`
+
+#### RefillController
+
+Nguồn: [`RefillController`](../backend/src/main/java/com/scentstation/controller/RefillController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `RefillService` | `refillService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<RefillResponse> createRefill(@Valid @RequestBody CreateRefillRequest request)`
+- `ResponseEntity<List<RefillResponse>> getRefills(@RequestParam("slotId") Long slotId, @RequestParam(required = false) Integer limit)`
+- `ResponseEntity<RefillResponse> getRefill(@PathVariable Long id)`
+
+#### VerifiedRefillController
+
+Nguồn: [`VerifiedRefillController`](../backend/src/main/java/com/scentstation/controller/VerifiedRefillController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `VerifiedRefillService` | `service` |
+
+**Giao diện phương thức khai báo:**
+
+- `VerifiedRefillService.Evidence evidence(@PathVariable Long slotId)`
+- `List<VerifiedRefillService.HistoryEntry> history(@PathVariable Long slotId, @RequestParam(required=false) Integer limit)`
+- `ResponseEntity<Void> lock(@PathVariable Long slotId)`
+- `ResponseEntity<Void> cancel(@PathVariable Long slotId)`
+- `ResponseEntity<RefillResponse> record(@Valid @RequestBody VerifiedRefillRequest request)`
+
+#### InventoryService
+
+Nguồn: [`InventoryService`](../backend/src/main/java/com/scentstation/service/InventoryService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `InventoryLockRepository` | `inventoryLockRepository` |
+| `InventoryTransactionRepository` | `transactionRepository` |
+| `InventoryMapper` | `inventoryMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `ApplicationEventPublisher` | `eventPublisher` |
+
+**Giao diện phương thức khai báo:**
+
+- `List<InventoryResponse> getInventory(Long machineId)`
+- `InventoryResponse getSlotInventory(Long slotId)`
+- `List<InventoryTransactionResponse> getTransactions(Long slotId, Integer limit)`
+- `Optional<InventoryChanged> recordSuccessfulDispense(Long executionId)`
+- `boolean hasUnreconciledCommands(Long slotId)`
+- `InventoryChanged applyChange(MachineSlot slot, BigDecimal volumeChangeMl, ChangeType type, Long performedByUserId, Long orderId, Long executionId, Long refillId, String notes)`
+
+```mermaid
+classDiagram
+class InventoryService
+InventoryService ..> InventoryLockRepository
+InventoryService ..> InventoryTransactionRepository
+InventoryService ..> InventoryMapper
+InventoryService ..> CurrentUserService
+InventoryService ..> ApplicationEventPublisher
+```
+
+#### RefillService
+
+Nguồn: [`RefillService`](../backend/src/main/java/com/scentstation/service/RefillService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `InventoryLockRepository` | `inventoryLockRepository` |
+| `RefillRepository` | `refillRepository` |
+| `InventoryService` | `inventoryService` |
+| `InventoryMapper` | `inventoryMapper` |
+| `CurrentUserService` | `currentUserService` |
+| `OrderRepository` | `orderRepository` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `RefillResponse createLegacyRefill(CreateRefillRequest request)`
+- `RefillResponse createRefill(CreateRefillRequest request)`
+- `RefillResponse getRefill(Long id)`
+- `List<RefillResponse> getRefillsBySlot(Long slotId, Integer limit)`
+
+```mermaid
+classDiagram
+class RefillService
+RefillService ..> InventoryLockRepository
+RefillService ..> RefillRepository
+RefillService ..> InventoryService
+RefillService ..> InventoryMapper
+RefillService ..> CurrentUserService
+RefillService ..> OrderRepository
+RefillService ..> AuditLogService
+```
+
+#### VerifiedRefillService
+
+Nguồn: [`VerifiedRefillService`](../backend/src/main/java/com/scentstation/service/VerifiedRefillService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `InventoryLockRepository` | `slots` |
+| `SensorReadingRepository` | `sensors` |
+| `OrderRepository` | `orders` |
+| `CurrentUserService` | `users` |
+| `UserRepository` | `userRepository` |
+| `RefillService` | `refills` |
+| `AuditLogService` | `audit` |
+
+**Giao diện phương thức khai báo:**
+
+- `record Evidence(Long slotId, Long productId, BigDecimal currentVolumeMl, BigDecimal capacityMl, String connectionStatus, Long readingId, BigDecimal measuredVolumeMl, LocalDateTime recordedAt, boolean fresh, String blockedReason, boolean refillLocked)`
+- `record HistoryEntry(RefillResponse refill, String performerName)`
+- `void lockForRefill(Long slotId)`
+- `void cancelRefill(Long slotId)`
+- `Evidence getEvidence(Long slotId)`
+- `List<HistoryEntry> history(Long slotId, Integer limit)`
+- `RefillResponse record(VerifiedRefillRequest request)`
+
+```mermaid
+classDiagram
+class VerifiedRefillService
+VerifiedRefillService ..> InventoryLockRepository
+VerifiedRefillService ..> SensorReadingRepository
+VerifiedRefillService ..> OrderRepository
+VerifiedRefillService ..> CurrentUserService
+VerifiedRefillService ..> UserRepository
+VerifiedRefillService ..> RefillService
+VerifiedRefillService ..> AuditLogService
+```
+
+
+### 3.15 Bảo trì
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Ops và Tech được phân công |
+| Input | Máy, nội dung phiếu, người được giao, nhật ký |
+| Output | Phiếu bảo trì và lịch sử |
+| Luồng | Ops tạo/phân công; Tech thực hiện và ghi log; Ops nghiệm thu |
+| Ngoại lệ | Sai người hoặc trạng thái không cho phép: từ chối |
+| Quy tắc | Không tạo phiếu kỹ thuật chỉ vì lỗi thanh toán. |
+
+#### MaintenanceTicketController
+
+Nguồn: [`MaintenanceTicketController`](../backend/src/main/java/com/scentstation/controller/MaintenanceTicketController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MaintenanceTicketService` | `service` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<ApiResponse<MaintenanceTicketResponse>> create(@Valid @RequestBody CreateMaintenanceTicketRequest req)`
+- `ApiResponse<Page<MaintenanceTicketResponse>> list(@RequestParam(required=false) Long tenantId, @RequestParam(required=false) Long machineId, @RequestParam(required=false) MaintenanceTicketStatus status, @RequestParam(required=false) Long technicianId, @RequestParam(required=false) MaintenancePriority priority, @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime from, @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime to, Pageable pageable)`
+- `ApiResponse<List<MaintenanceTicketResponse.UserSummary>> technicianOptions()`
+- `ApiResponse<MaintenanceTicketResponse> detail(@PathVariable Long id)`
+- `ApiResponse<MaintenanceTicketResponse> assign(@PathVariable Long id,@Valid @RequestBody AssignMaintenanceRequest req)`
+- `ApiResponse<MaintenanceTicketResponse> start(@PathVariable Long id)`
+- `ResponseEntity<ApiResponse<MaintenanceLogResponse>> addLog(@PathVariable Long id,@Valid @RequestBody MaintenanceLogRequest req)`
+- `ApiResponse<MaintenanceTicketResponse> resolve(@PathVariable Long id,@Valid @RequestBody ResolveMaintenanceRequest req)`
+- `ApiResponse<MaintenanceTicketResponse> close(@PathVariable Long id,@Valid @RequestBody(required=false) CloseMaintenanceRequest req)`
+- `ApiResponse<MaintenanceTicketResponse> cancel(@PathVariable Long id,@Valid @RequestBody CancelMaintenanceRequest req)`
+- `ApiResponse<Page<MaintenanceLogResponse>> history(@PathVariable Long id,Pageable pageable)`
+- `ResponseEntity<ApiResponse<Void>> invalidBody(HttpMessageNotReadableException ex)`
+
+#### MaintenanceTicketService
+
+Nguồn: [`MaintenanceTicketService`](../backend/src/main/java/com/scentstation/service/MaintenanceTicketService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `MaintenanceTicketRepository` | `tickets` |
+| `MaintenanceLogRepository` | `logs` |
+| `MachineRepository` | `machines` |
+| `AlertRepository` | `alerts` |
+| `UserRepository` | `users` |
+| `CurrentUserService` | `current` |
+| `AuditLogService` | `auditLogService` |
+
+**Giao diện phương thức khai báo:**
+
+- `MaintenanceTicketResponse create(CreateMaintenanceTicketRequest req)`
+- `Page<MaintenanceTicketResponse> list(Long machineId, MaintenanceTicketStatus status, Long technicianId, MaintenancePriority priority, LocalDateTime from, LocalDateTime to, Pageable pageable)`
+- `Page<MaintenanceTicketResponse> list(Long tenantId, Long machineId, MaintenanceTicketStatus status, Long technicianId, MaintenancePriority priority, LocalDateTime from, LocalDateTime to, Pageable pageable)`
+- `List<MaintenanceTicketResponse.UserSummary> technicianOptions()`
+- `MaintenanceTicketResponse detail(Long id)`
+- `MaintenanceTicketResponse assign(Long id, AssignMaintenanceRequest req)`
+- `MaintenanceTicketResponse start(Long id)`
+- `MaintenanceLogResponse addLog(Long id, MaintenanceLogRequest req)`
+- `MaintenanceTicketResponse resolve(Long id, ResolveMaintenanceRequest req)`
+- `MaintenanceTicketResponse close(Long id, CloseMaintenanceRequest req)`
+- `MaintenanceTicketResponse cancel(Long id, CancelMaintenanceRequest req)`
+- `Page<MaintenanceLogResponse> history(Long id, Pageable pageable)`
+
+```mermaid
+classDiagram
+class MaintenanceTicketService
+MaintenanceTicketService ..> MaintenanceTicketRepository
+MaintenanceTicketService ..> MaintenanceLogRepository
+MaintenanceTicketService ..> MachineRepository
+MaintenanceTicketService ..> AlertRepository
+MaintenanceTicketService ..> UserRepository
+MaintenanceTicketService ..> CurrentUserService
+MaintenanceTicketService ..> AuditLogService
+```
+
+
+### 3.16 Việc cần xử lý
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Brand, Ops, Tech, Inventory |
+| Input | Phiên người dùng và trạng thái nghiệp vụ |
+| Output | Danh sách công việc theo vai trò |
+| Luồng | Tải danh sách; mở liên kết; xử lý; làm mới |
+| Ngoại lệ | Việc không còn đủ điều kiện biến mất sau refresh |
+| Quy tắc | Không phải lịch sử notification đã đọc; polling mỗi phút. |
+
+#### WorkInboxController
+
+Nguồn: [`WorkInboxController`](../backend/src/main/java/com/scentstation/controller/WorkInboxController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `JdbcTemplate` | `jdbc` |
+| `CurrentUserService` | `users` |
+
+**Giao diện phương thức khai báo:**
+
+- `record Item(String kind, long referenceId, String subject, String machineCode)`
+- `ApiResponse<List<Item>> list()`
+
+
+### 3.17 Dashboard và báo cáo
+
+| Thuộc tính | Đặc tả |
+|---|---|
+| Actor | Quản lý theo phạm vi quyền |
+| Input | Khoảng ngày, tenant, máy, địa điểm theo API |
+| Output | Số liệu tổng hợp và chi tiết |
+| Luồng | Chọn bộ lọc; truy vấn; xem số liệu; đối chiếu giao dịch |
+| Ngoại lệ | Phạm vi sai hoặc bộ lọc không hợp lệ: từ chối/hiển thị phù hợp |
+| Quy tắc | Phân biệt tiền mock, đơn hoàn tiền và doanh thu thật. |
+
+#### DashboardController
+
+Nguồn: [`DashboardController`](../backend/src/main/java/com/scentstation/controller/DashboardController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `DashboardService` | `dashboardService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<ApiResponse<DashboardOverviewResponse>> getOverview(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to)`
+- `ResponseEntity<ApiResponse<MachineDashboardResponse>> getMachines(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId)`
+- `ResponseEntity<ApiResponse<OrderDashboardResponse>> getOrders(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to)`
+- `ResponseEntity<ApiResponse<RevenueDashboardResponse>> getRevenue(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to)`
+- `ResponseEntity<ApiResponse<DispenseDashboardResponse>> getDispense(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to)`
+- `ResponseEntity<ApiResponse<InventoryDashboardResponse>> getInventory(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId)`
+- `ResponseEntity<ApiResponse<AlertDashboardResponse>> getAlerts(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId)`
+- `ResponseEntity<ApiResponse<MaintenanceDashboardResponse>> getMaintenance(@RequestParam(required = false) Long tenantId, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId)`
+
+#### ReportController
+
+Nguồn: [`ReportController`](../backend/src/main/java/com/scentstation/controller/ReportController.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `ReportService` | `reportService` |
+
+**Giao diện phương thức khai báo:**
+
+- `ResponseEntity<ApiResponse<RevenueReportResponse>> getRevenueReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(defaultValue = "DAY") ReportGroupBy groupBy, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<ApiResponse<OrderReportResponse>> getOrderReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(defaultValue = "DAY") ReportGroupBy groupBy, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<ApiResponse<DispenseReportResponse>> getDispenseReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(defaultValue = "DAY") ReportGroupBy groupBy, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) Long tenantId)`
+- `ResponseEntity<ApiResponse<PageResponse<MachinePerformanceItemResponse>>> getMachinePerformanceReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long machineId, @RequestParam(required = false) Long tenantId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, @RequestParam(defaultValue = "id") String sortBy, @RequestParam(defaultValue = "ASC") String sortDir)`
+- `ResponseEntity<ApiResponse<PageResponse<TenantReportItemResponse>>> getTenantReport(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(required = false) Long tenantId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size)`
+
+#### AnalyticsScopeService
+
+Nguồn: [`AnalyticsScopeService`](../backend/src/main/java/com/scentstation/service/AnalyticsScopeService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `CurrentUserService` | `currentUserService` |
+| `TenantRepository` | `tenantRepository` |
+| `MachineRepository` | `machineRepository` |
+| `Clock` | `clock` |
+| `LocationRepository` | `locationRepository` |
+
+**Giao diện phương thức khai báo:**
+
+- `record ResolvedScope(Long tenantId, Long machineId, Long currentUserId, boolean platformSuperAdmin, boolean canViewMachines, boolean canViewOrders, boolean canViewFinancial, boolean canViewDispense, boolean canViewInventory, boolean canViewAlerts, boolean canViewMaintenance, boolean maintenanceOwnOnly, Long locationId)`
+- `boolean canViewMachineDashboard()`
+- `boolean canViewDispenseDashboard()`
+- `record DateRange(LocalDate from, LocalDate to, LocalDateTime startUtc, LocalDateTime endUtc)`
+- `ResolvedScope resolveScope(Long requestedTenantId, Long requestedMachineId, Long requestedLocationId)`
+- `DateRange resolveDateRange(LocalDate from, LocalDate to, int defaultDaysBackIfBothNull)`
+- `void validatePagination(int page, int size)`
+
+```mermaid
+classDiagram
+class AnalyticsScopeService
+AnalyticsScopeService ..> CurrentUserService
+AnalyticsScopeService ..> TenantRepository
+AnalyticsScopeService ..> MachineRepository
+AnalyticsScopeService ..> Clock
+AnalyticsScopeService ..> LocationRepository
+```
+
+#### DashboardService
+
+Nguồn: [`DashboardService`](../backend/src/main/java/com/scentstation/service/DashboardService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `AnalyticsScopeService` | `scopeService` |
+| `DashboardReportRepository` | `reportRepository` |
+
+**Giao diện phương thức khai báo:**
+
+- `DashboardOverviewResponse getOverview(Long tenantId, Long machineId, LocalDate from, LocalDate to, Long locationId)`
+- `MachineDashboardResponse getMachines(Long tenantId, Long machineId, Long locationId)`
+- `OrderDashboardResponse getOrders(Long tenantId, Long machineId, LocalDate from, LocalDate to, Long locationId)`
+- `RevenueDashboardResponse getRevenue(Long tenantId, Long machineId, LocalDate from, LocalDate to, Long locationId)`
+- `DispenseDashboardResponse getDispense(Long tenantId, Long machineId, LocalDate from, LocalDate to, Long locationId)`
+- `InventoryDashboardResponse getInventory(Long tenantId, Long machineId, Long locationId)`
+- `AlertDashboardResponse getAlerts(Long tenantId, Long machineId, Long locationId)`
+- `MaintenanceDashboardResponse getMaintenance(Long tenantId, Long machineId, Long locationId)`
+- `BigDecimal calculateSuccessRate(long success, long failed)`
+- `Map<String, Long> initOrderStatusMap()`
+
+```mermaid
+classDiagram
+class DashboardService
+DashboardService ..> AnalyticsScopeService
+DashboardService ..> DashboardReportRepository
+```
+
+#### ReportService
+
+Nguồn: [`ReportService`](../backend/src/main/java/com/scentstation/service/ReportService.java).
+
+| Phụ thuộc | Thuộc tính |
+|---|---|
+| `AnalyticsScopeService` | `scopeService` |
+| `DashboardReportRepository` | `reportRepository` |
+
+**Giao diện phương thức khai báo:**
+
+- `RevenueReportResponse getRevenueReport(LocalDate from, LocalDate to, ReportGroupBy groupBy, Long machineId, Long tenantId, Long locationId)`
+- `OrderReportResponse getOrderReport(LocalDate from, LocalDate to, ReportGroupBy groupBy, Long machineId, Long tenantId, Long locationId)`
+- `DispenseReportResponse getDispenseReport(LocalDate from, LocalDate to, ReportGroupBy groupBy, Long machineId, Long tenantId, Long locationId)`
+- `PageResponse<MachinePerformanceItemResponse> getMachinePerformanceReport(LocalDate from, LocalDate to, Long machineId, Long tenantId, int page, int size, String sortBy, String sortDir, Long locationId)`
+- `PageResponse<TenantReportItemResponse> getTenantReport(LocalDate from, LocalDate to, Long tenantId, int page, int size)`
+
+```mermaid
+classDiagram
+class ReportService
+ReportService ..> AnalyticsScopeService
+ReportService ..> DashboardReportRepository
+```
+
+
+## 4. Entity và enum
+
+### Alert
+
+[`Alert`](../backend/src/main/java/com/scentstation/entity/Alert.java)
+
+```java
+@Table(name = "alerts")
+@Id
+private Long id;
+@Column(name = "tenant_id", nullable = false)
+private Long tenantId;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "machine_id")
+private Machine machine;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "slot_id")
+private MachineSlot slot;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "device_event_id")
+private DeviceEvent deviceEvent;
+@Column(name = "assigned_to_user_id")
+private Long assignedToUserId;
+@Enumerated(EnumType.STRING)
+@Column(name = "alert_type", nullable = false, length = 100)
+private AlertType type;
+@Column(name = "severity", nullable = false, length = 20)
+private String severity = "WARNING";
+@Column(name = "title", nullable = false, length = 200)
+private String title;
+@Column(name = "message", columnDefinition = "TEXT")
+private String message;
+@Enumerated(EnumType.STRING)
+@Column(name = "status", nullable = false, length = 20)
+private AlertStatus status = AlertStatus.OPEN;
+@Column(name = "triggered_at", nullable = false)
+private LocalDateTime triggeredAt;
+@Column(name = "acknowledged_at")
+private LocalDateTime acknowledgedAt;
+@Column(name = "resolved_at")
+private LocalDateTime resolvedAt;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false)
+private LocalDateTime updatedAt;
+```
+
+### AuditLog
+
+[`AuditLog`](../backend/src/main/java/com/scentstation/entity/AuditLog.java)
+
+```java
+@Table(name = "audit_logs")
+@Id
+private Long id;
+@Column(name = "tenant_id")
+private Long tenantId;
+@Column(name = "user_id")
+private Long userId;
+@Column(name = "action", nullable = false, length = 100)
+private String action;
+@Column(name = "entity_type", nullable = false, length = 100)
+private String entityType;
+@Column(name = "entity_id")
+private Long entityId;
+@Column(name = "old_values", columnDefinition = "JSON")
+private String oldValues;
+@Column(name = "new_values", columnDefinition = "JSON")
+private String newValues;
+@Column(name = "ip_address", length = 45)
+private String ipAddress;
+@Column(name = "user_agent", length = 500)
+private String userAgent;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+```
+
+### DeviceEvent
+
+[`DeviceEvent`](../backend/src/main/java/com/scentstation/entity/DeviceEvent.java)
+
+```java
+@Table(name = "device_events")
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "machine_id", nullable = false)
+private Machine machine;
+@Column(name = "event_type", nullable = false, length = 100)
+private String eventType;
+@Column(name = "severity", nullable = false, length = 20)
+private String severity = "INFO";
+@Column(name = "event_code", length = 100)
+private String eventCode;
+@Column(name = "message", columnDefinition = "TEXT")
+private String message;
+@Column(name = "payload", columnDefinition = "JSON")
+private String payload;
+@Column(name = "occurred_at", nullable = false)
+private LocalDateTime occurredAt;
+@Column(name = "received_at", nullable = false, updatable = false)
+private LocalDateTime receivedAt;
+```
+
+### DispenseCommand
+
+[`DispenseCommand`](../backend/src/main/java/com/scentstation/entity/DispenseCommand.java)
+
+```java
+@Table(name = "dispense_commands", uniqueConstraints = {
+@Id
+private Long id;
+@Column(name = "command_token", nullable = false, unique = true, length = 150)
+private String commandToken;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "order_id")
+private Order order;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "machine_id", nullable = false)
+private Machine machine;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "slot_id", nullable = false)
+private MachineSlot slot;
+@Enumerated(EnumType.STRING)
+@Column(name = "command_type", nullable = false, length = 30)
+private DispenseCommandType commandType;
+@Column(name = "volume_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal volumeMl;
+@Enumerated(EnumType.STRING)
+@Column(nullable = false, length = 30)
+private DispenseCommandStatus status = DispenseCommandStatus.PENDING;
+@Column(name = "created_at", nullable = false)
+private LocalDateTime createdAt;
+@Column(name = "sent_at")
+private LocalDateTime sentAt;
+@Column(name = "completed_at")
+private LocalDateTime completedAt;
+```
+
+### DispenseExecution
+
+[`DispenseExecution`](../backend/src/main/java/com/scentstation/entity/DispenseExecution.java)
+
+```java
+@Table(name = "dispense_executions")
+@Id
+private Long id;
+@JoinColumn(name = "command_id", nullable = false, unique = true)
+private DispenseCommand command;
+@Enumerated(EnumType.STRING)
+@Column(name = "execution_status", nullable = false, length = 20)
+private DispenseExecutionStatus executionStatus;
+@Column(name = "error_code", length = 100)
+private String errorCode;
+@Column(name = "hardware_telemetry", columnDefinition = "json")
+private String hardwareTelemetry;
+@Column(name = "recorded_at", nullable = false)
+private LocalDateTime recordedAt;
+```
+
+### InventoryTransaction
+
+[`InventoryTransaction`](../backend/src/main/java/com/scentstation/entity/InventoryTransaction.java)
+
+```java
+@Table(name = "inventory_transactions")
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "slot_id", nullable = false)
+private MachineSlot slot;
+@Column(name = "order_id")
+private Long orderId;
+@Column(name = "execution_id")
+private Long executionId;
+@Column(name = "refill_id")
+private Long refillId;
+@Column(name = "performed_by_user_id")
+private Long performedByUserId;
+@Column(name = "transaction_type", nullable = false, length = 30)
+private String transactionType;
+@Column(name = "volume_change_ml", nullable = false,
+private BigDecimal volumeChangeMl;
+@Column(name = "notes", columnDefinition = "TEXT")
+private String notes;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+private void initializeUtcTimestamp() {
+```
+
+### Location
+
+[`Location`](../backend/src/main/java/com/scentstation/entity/Location.java)
+
+```java
+@Table(name = "locations")
+@Id
+private Long id;
+@Column(name = "tenant_id", nullable = false)
+private Long tenantId;
+@Column(name = "name", nullable = false, length = 150)
+private String name;
+@Column(name = "address", length = 255)
+private String address;
+@Column(name = "description", columnDefinition = "TEXT")
+private String description;
+@Column(name = "status", nullable = false, length = 20)
+private String status = "ACTIVE";
+@Column(
+private LocalDateTime createdAt;
+@Column(
+private LocalDateTime updatedAt;
+```
+
+### Machine
+
+[`Machine`](../backend/src/main/java/com/scentstation/entity/Machine.java)
+
+```java
+@Table(
+@Id
+private Long id;
+@Column(name = "tenant_id", nullable = false)
+private Long tenantId;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "location_id")
+private Location location;
+@Column(name = "machine_code", nullable = false, unique = true, length = 100)
+private String machineCode;
+@Column(name = "serial_number", nullable = false, unique = true, length = 100)
+private String serialNumber;
+@Column(name = "device_identity", nullable = false, unique = true, length = 150)
+private String deviceIdentity;
+@Column(name = "connection_status", nullable = false, length = 20)
+private String connectionStatus = "OFFLINE";
+@Column(name = "operational_status", nullable = false, length = 20)
+private String operationalStatus = "ACTIVE";
+@Column(name = "firmware_version", length = 100)
+private String firmwareVersion;
+@Column(name = "last_ping_at")
+private LocalDateTime lastPingAt;
+@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+private LocalDateTime updatedAt;
+```
+
+### MachineSlot
+
+[`MachineSlot`](../backend/src/main/java/com/scentstation/entity/MachineSlot.java)
+
+```java
+@Table(
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "machine_id", nullable = false)
+private Machine machine;
+@Column(name = "slot_number", nullable = false)
+private Integer slotNumber;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "product_id")
+private Product product;
+@Column(name = "capacity_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal capacityMl;
+@Column(name = "current_volume_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal currentVolumeMl;
+@Column(name = "low_stock_threshold_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal lowStockThresholdMl;
+@Enumerated(EnumType.STRING)
+@Column(name = "status", nullable = false, length = 20)
+private MachineSlotStatus status;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false)
+private LocalDateTime updatedAt;
+```
+
+### MaintenanceLog
+
+[`MaintenanceLog`](../backend/src/main/java/com/scentstation/entity/MaintenanceLog.java)
+
+```java
+@Table(name="maintenance_logs")
+@Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+@Column(name="ticket_id", nullable=false) private Long ticketId;
+@Column(name="performed_by_user_id") private Long performedByUserId;
+@Column(nullable=false,length=100) private String action;
+@Column(columnDefinition="TEXT") private String description;
+@Column(name="created_at", nullable=false, updatable=false) private LocalDateTime createdAt;
+```
+
+### MaintenanceTicket
+
+[`MaintenanceTicket`](../backend/src/main/java/com/scentstation/entity/MaintenanceTicket.java)
+
+```java
+@Table(name = "maintenance_tickets")
+@Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+private Long id;
+@Column(name="tenant_id", nullable=false) private Long tenantId;
+@Column(name="machine_id", nullable=false) private Long machineId;
+@Column(name="alert_id") private Long alertId;
+@Column(name="reported_by_user_id") private Long reportedByUserId;
+@Column(name="assigned_to_user_id") private Long assignedToUserId;
+@Column(nullable=false, length=200) private String title;
+@Column(columnDefinition="TEXT") private String description;
+@Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR)
+@Column(nullable=false, length=20) private MaintenancePriority priority;
+@Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR)
+@Column(nullable=false, length=30) private MaintenanceTicketStatus status;
+@Column(name="opened_at", nullable=false) private LocalDateTime openedAt;
+@Column(name="started_at") private LocalDateTime startedAt;
+@Column(name="resolved_at") private LocalDateTime resolvedAt;
+@Column(name="created_at", nullable=false, updatable=false) private LocalDateTime createdAt;
+@Column(name="updated_at", nullable=false) private LocalDateTime updatedAt;
+```
+
+### Order
+
+[`Order`](../backend/src/main/java/com/scentstation/entity/Order.java)
+
+```java
+@Table(name = "orders")
+@Id
+private Long id;
+@Column(name = "tenant_id", nullable = false)
+private Long tenantId;
+@Column(name = "machine_id", nullable = false)
+private Long machineId;
+@Column(name = "slot_id", nullable = false)
+private Long slotId;
+@Column(name = "product_id", nullable = false)
+private Long productId;
+@Column(name = "product_name_snapshot", nullable = false, length = 200)
+private String productNameSnapshot;
+@Column(name = "unit_price", nullable = false, precision = 12, scale = 2)
+private BigDecimal unitPrice;
+@Column(name = "currency", nullable = false, length = 3, columnDefinition = "CHAR(3)")
+private String currency = DEFAULT_CURRENCY;
+@Column(name = "status", nullable = false, length = 30)
+private String status = STATUS_PENDING_PAYMENT;
+@Column(name = "expires_at")
+private LocalDateTime expiresAt;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false)
+private LocalDateTime updatedAt;
+private void initializeUtcTimestamps() {
+private void updateUtcTimestamp() {
+```
+
+### Payment
+
+[`Payment`](../backend/src/main/java/com/scentstation/entity/Payment.java)
+
+```java
+@Table(name = "payments", uniqueConstraints = {
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "order_id", nullable = false)
+private Order order;
+@Column(name = "payment_ref", nullable = false, length = 150)
+private String paymentRef;
+@Column(nullable = false, length = 100)
+private String provider;
+@Column(nullable = false, precision = 12, scale = 2)
+private BigDecimal amount;
+@Column(nullable = false, length = 3)
+private String currency = "VND";
+@Enumerated(EnumType.STRING)
+@Column(nullable = false, length = 20)
+private PaymentStatus status = PaymentStatus.PENDING;
+@Column(name = "gateway_transaction_id", length = 150)
+private String gatewayTransactionId;
+@Column(name = "payload", columnDefinition = "json")
+private String payload;
+@Column(name = "paid_at")
+private LocalDateTime paidAt;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false)
+private LocalDateTime updatedAt;
+private void initializeUtcTimestamps() {
+private void updateUtcTimestamp() {
+```
+
+### Product
+
+[`Product`](../backend/src/main/java/com/scentstation/entity/Product.java)
+
+```java
+@Table(name = "products", uniqueConstraints = @UniqueConstraint(name = "uq_products_tenant_sku", columnNames = {"tenant_id", "sku"}))
+@Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+private Long id;
+@Column(name = "tenant_id", nullable = false)
+private Long tenantId;
+@Column(nullable = false, length = 100)
+private String sku;
+@Column(nullable = false, length = 200)
+private String name;
+@Column(columnDefinition = "TEXT")
+private String description;
+@Column(name = "fragrance_notes", columnDefinition = "TEXT")
+private String fragranceNotes;
+@Column(name = "image_url", length = 500)
+private String imageUrl;
+@Column(nullable = false, precision = 12, scale = 2)
+private BigDecimal price;
+@Column(name = "volume_per_spray_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal volumePerSprayMl;
+@Column(nullable = false, length = 20)
+private String status = "ACTIVE";
+@Column(name = "created_at", insertable = false, updatable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", insertable = false, updatable = false)
+private LocalDateTime updatedAt;
+```
+
+### Refill
+
+[`Refill`](../backend/src/main/java/com/scentstation/entity/Refill.java)
+
+```java
+@Table(name = "refills")
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "slot_id", nullable = false)
+private MachineSlot slot;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "product_id", nullable = false)
+private Product product;
+@Column(name = "performed_by_user_id")
+private Long performedByUserId;
+@Column(name = "volume_added_ml", nullable = false, precision = 8, scale = 2)
+private BigDecimal volumeAddedMl;
+@Column(name = "notes", columnDefinition = "TEXT")
+private String notes;
+@Column(name = "refilled_at", nullable = false, updatable = false)
+private LocalDateTime refilledAt;
+@Column(name = "created_at", nullable = false, updatable = false)
+private LocalDateTime createdAt;
+private void initializeUtcTimestamps() {
+```
+
+### Role
+
+[`Role`](../backend/src/main/java/com/scentstation/entity/Role.java)
+
+```java
+@Table(name = "roles")
+@Id
+private Long id;
+@Column(name = "code", nullable = false, unique = true, length = 50)
+private String code;
+@Column(name = "name", nullable = false, length = 100)
+private String name;
+@Column(name = "description", length = 255)
+private String description;
+@Column(name = "created_at", nullable = false,
+private LocalDateTime createdAt;
+```
+
+### SensorReading
+
+[`SensorReading`](../backend/src/main/java/com/scentstation/entity/SensorReading.java)
+
+```java
+@Table(name = "sensor_readings")
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "machine_id", nullable = false)
+private Machine machine;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "slot_id")
+private MachineSlot slot;
+@Column(name = "sensor_type", nullable = false, length = 50)
+private String sensorType;
+@Column(
+private BigDecimal sensorValue;
+@Column(name = "unit", length = 30)
+private String unit;
+@Column(name = "recorded_at", nullable = false)
+private LocalDateTime recordedAt;
+```
+
+### Tenant
+
+[`Tenant`](../backend/src/main/java/com/scentstation/entity/Tenant.java)
+
+```java
+@Table(name = "tenants")
+@Id
+private Long id;
+@Column(name = "name", nullable = false, length = 150)
+private String name;
+@Column(name = "code", nullable = false, unique = true, length = 50)
+private String code;
+@Column(name = "status", nullable = false, length = 20)
+private String status;
+@Column(name = "created_at", nullable = false)
+private LocalDateTime createdAt;
+@Column(name = "updated_at", nullable = false)
+private LocalDateTime updatedAt;
+```
+
+### User
+
+[`User`](../backend/src/main/java/com/scentstation/entity/User.java)
+
+```java
+@Table(name = "users")
+@Id
+private Long id;
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "tenant_id")
+private Tenant tenant;
+@Column(name = "username", nullable = false, unique = true, length = 100)
+private String username;
+@Column(name = "email", nullable = false, unique = true, length = 255)
+private String email;
+@Column(name = "password_hash", nullable = false, length = 255)
+private String passwordHash;
+@Column(name = "must_change_password", nullable = false)
+private boolean mustChangePassword = false;
+@Column(name = "token_version", nullable = false)
+private long tokenVersion = 0L;
+@Column(name = "full_name", nullable = false, length = 150)
+private String fullName;
+@Column(name = "status", nullable = false, length = 20)
+private String status;
+@Column(
+private LocalDateTime createdAt;
+@Column(
+private LocalDateTime updatedAt;
+private Set<Role> roles = new HashSet<>();
+```
+
+
+## 5. Frontend và IoT
+
+### frontend/src/pages
+
+- [`DashboardPage`](../frontend/src/pages/admin/DashboardPage.tsx)
+- [`AlertDetail`](../frontend/src/pages/admin/alerts/AlertDetail.tsx)
+- [`AlertsPage`](../frontend/src/pages/admin/alerts/AlertsPage.tsx)
+- [`alertUtils`](../frontend/src/pages/admin/alerts/alertUtils.ts)
+- [`DispenseDetail`](../frontend/src/pages/admin/dispense/DispenseDetail.tsx)
+- [`DispenseStatusBadge`](../frontend/src/pages/admin/dispense/DispenseStatusBadge.tsx)
+- [`DispensesPage`](../frontend/src/pages/admin/dispense/DispensesPage.tsx)
+- [`dispenseLabels`](../frontend/src/pages/admin/dispense/dispenseLabels.ts)
+- [`LocationDetail`](../frontend/src/pages/admin/locations/LocationDetail.tsx)
+- [`LocationForm`](../frontend/src/pages/admin/locations/LocationForm.tsx)
+- [`LocationsPage`](../frontend/src/pages/admin/locations/LocationsPage.tsx)
+- [`MachineDetail`](../frontend/src/pages/admin/machines/MachineDetail.tsx)
+- [`MachineForm`](../frontend/src/pages/admin/machines/MachineForm.tsx)
+- [`MachinesPage`](../frontend/src/pages/admin/machines/MachinesPage.tsx)
+- [`MaintenanceActions`](../frontend/src/pages/admin/maintenance/MaintenanceActions.tsx)
+- [`MaintenanceDetail`](../frontend/src/pages/admin/maintenance/MaintenanceDetail.tsx)
+- [`MaintenancePage`](../frontend/src/pages/admin/maintenance/MaintenancePage.tsx)
+- [`MaintenanceWorkflow`](../frontend/src/pages/admin/maintenance/MaintenanceWorkflow.tsx)
+- [`TicketVerification`](../frontend/src/pages/admin/maintenance/TicketVerification.tsx)
+- [`verificationTicket`](../frontend/src/pages/admin/maintenance/verificationTicket.ts)
+- [`MachineMonitoringDetail`](../frontend/src/pages/admin/monitoring/MachineMonitoringDetail.tsx)
+- [`MonitoringControls`](../frontend/src/pages/admin/monitoring/MonitoringControls.tsx)
+- [`MonitoringPage`](../frontend/src/pages/admin/monitoring/MonitoringPage.tsx)
+- [`monitoringUtils`](../frontend/src/pages/admin/monitoring/monitoringUtils.ts)
+- [`OrderDetail`](../frontend/src/pages/admin/orders/OrderDetail.tsx)
+- [`OrderStatusBadge`](../frontend/src/pages/admin/orders/OrderStatusBadge.tsx)
+- [`OrdersPage`](../frontend/src/pages/admin/orders/OrdersPage.tsx)
+- [`orderUtils`](../frontend/src/pages/admin/orders/orderUtils.ts)
+- [`PaymentDetail`](../frontend/src/pages/admin/payments/PaymentDetail.tsx)
+- [`PaymentStatusBadge`](../frontend/src/pages/admin/payments/PaymentStatusBadge.tsx)
+- [`PaymentsPage`](../frontend/src/pages/admin/payments/PaymentsPage.tsx)
+- [`paymentUtils`](../frontend/src/pages/admin/payments/paymentUtils.ts)
+- [`ProductDetail`](../frontend/src/pages/admin/products/ProductDetail.tsx)
+- [`ProductForm`](../frontend/src/pages/admin/products/ProductForm.tsx)
+- [`ProductsPage`](../frontend/src/pages/admin/products/ProductsPage.tsx)
+- [`SettingsPage`](../frontend/src/pages/admin/settings/SettingsPage.tsx)
+- [`SlotDetail`](../frontend/src/pages/admin/slots/SlotDetail.tsx)
+- [`SlotForm`](../frontend/src/pages/admin/slots/SlotForm.tsx)
+- [`SlotStatusBadge`](../frontend/src/pages/admin/slots/SlotStatusBadge.tsx)
+- [`SlotsPage`](../frontend/src/pages/admin/slots/SlotsPage.tsx)
+- [`TenantForm`](../frontend/src/pages/admin/tenants/TenantForm.tsx)
+- [`TenantsPage`](../frontend/src/pages/admin/tenants/TenantsPage.tsx)
+- [`UserForm`](../frontend/src/pages/admin/users/UserForm.tsx)
+- [`UsersPage`](../frontend/src/pages/admin/users/UsersPage.tsx)
+- [`userLabels`](../frontend/src/pages/admin/users/userLabels.ts)
+- [`ChangePasswordPage`](../frontend/src/pages/auth/ChangePasswordPage.tsx)
+- [`LoginPage`](../frontend/src/pages/auth/LoginPage.tsx)
+- [`ProfilePage`](../frontend/src/pages/auth/ProfilePage.tsx)
+- [`DispensingPage`](../frontend/src/pages/kiosk/DispensingPage.tsx)
+- [`FragranceCatalogPage`](../frontend/src/pages/kiosk/FragranceCatalogPage.tsx)
+- [`FragranceDetailPage`](../frontend/src/pages/kiosk/FragranceDetailPage.tsx)
+- [`LiveKioskPage`](../frontend/src/pages/kiosk/LiveKioskPage.tsx)
+- [`PaymentPage`](../frontend/src/pages/kiosk/PaymentPage.tsx)
+- [`ResultPage`](../frontend/src/pages/kiosk/ResultPage.tsx)
+- [`WelcomePage`](../frontend/src/pages/kiosk/WelcomePage.tsx)
+- [`AnalyticsDashboard`](../frontend/src/pages/shared/AnalyticsDashboard.tsx)
+- [`DashboardVisuals`](../frontend/src/pages/shared/DashboardVisuals.tsx)
+- [`InventoryWorkspace`](../frontend/src/pages/staff/InventoryWorkspace.tsx)
+- [`StaffPage`](../frontend/src/pages/staff/StaffPage.tsx)
+- [`DashboardPage`](../frontend/src/pages/tenant-admin/DashboardPage.tsx)
+- [`LocationsPage`](../frontend/src/pages/tenant-admin/locations/LocationsPage.tsx)
+- [`MachinesPage`](../frontend/src/pages/tenant-admin/machines/MachinesPage.tsx)
+- [`OrdersPage`](../frontend/src/pages/tenant-admin/orders/OrdersPage.tsx)
+- [`ProductsPage`](../frontend/src/pages/tenant-admin/products/ProductsPage.tsx)
+- [`ReportsPage`](../frontend/src/pages/tenant-admin/reports/ReportsPage.tsx)
+- [`SettingsPage`](../frontend/src/pages/tenant-admin/settings/SettingsPage.tsx)
+- [`SlotsPage`](../frontend/src/pages/tenant-admin/slots/SlotsPage.tsx)
+- [`UsersPage`](../frontend/src/pages/tenant-admin/users/UsersPage.tsx)
+### frontend/src/services
+
+- [`alertService`](../frontend/src/services/alertService.ts)
+- [`apiClient`](../frontend/src/services/apiClient.ts)
+- [`authService`](../frontend/src/services/authService.ts)
+- [`dashboardService`](../frontend/src/services/dashboardService.ts)
+- [`dispenseService`](../frontend/src/services/dispenseService.ts)
+- [`inventoryService`](../frontend/src/services/inventoryService.ts)
+- [`kioskService`](../frontend/src/services/kioskService.ts)
+- [`locationService`](../frontend/src/services/locationService.ts)
+- [`machineService`](../frontend/src/services/machineService.ts)
+- [`machineSlotService`](../frontend/src/services/machineSlotService.ts)
+- [`maintenanceService`](../frontend/src/services/maintenanceService.ts)
+- [`monitoringService`](../frontend/src/services/monitoringService.ts)
+- [`orderService`](../frontend/src/services/orderService.ts)
+- [`paymentService`](../frontend/src/services/paymentService.ts)
+- [`productService`](../frontend/src/services/productService.ts)
+- [`reconciliationService`](../frontend/src/services/reconciliationService.ts)
+- [`reportService`](../frontend/src/services/reportService.ts)
+- [`technicalVerificationService`](../frontend/src/services/technicalVerificationService.ts)
+- [`tenantService`](../frontend/src/services/tenantService.ts)
+- [`userService`](../frontend/src/services/userService.ts)
+### iot/simulator/src/main/java
+
+- [`SimulatorApp`](../iot/simulator/src/main/java/com/scentstation/simulator/SimulatorApp.java)
+- [`SimulatorConfig`](../iot/simulator/src/main/java/com/scentstation/simulator/config/SimulatorConfig.java)
+- [`CommandStatus`](../iot/simulator/src/main/java/com/scentstation/simulator/model/CommandStatus.java)
+- [`DispenseCommand`](../iot/simulator/src/main/java/com/scentstation/simulator/model/DispenseCommand.java)
+- [`ProcessedCommand`](../iot/simulator/src/main/java/com/scentstation/simulator/model/ProcessedCommand.java)
+- [`PumpState`](../iot/simulator/src/main/java/com/scentstation/simulator/model/PumpState.java)
+- [`SimulationScenario`](../iot/simulator/src/main/java/com/scentstation/simulator/model/SimulationScenario.java)
+- [`SlotState`](../iot/simulator/src/main/java/com/scentstation/simulator/model/SlotState.java)
+- [`MqttClientService`](../iot/simulator/src/main/java/com/scentstation/simulator/mqtt/MqttClientService.java)
+- [`MqttMessageHandler`](../iot/simulator/src/main/java/com/scentstation/simulator/mqtt/MqttMessageHandler.java)
+- [`SimulatorMqttPublisher`](../iot/simulator/src/main/java/com/scentstation/simulator/mqtt/SimulatorMqttPublisher.java)
+- [`ProcessedCommandRepository`](../iot/simulator/src/main/java/com/scentstation/simulator/persistence/ProcessedCommandRepository.java)
+- [`SlotStateRepository`](../iot/simulator/src/main/java/com/scentstation/simulator/persistence/SlotStateRepository.java)
+- [`SqliteDatabaseManager`](../iot/simulator/src/main/java/com/scentstation/simulator/persistence/SqliteDatabaseManager.java)
+- [`DeviceSimulatorService`](../iot/simulator/src/main/java/com/scentstation/simulator/service/DeviceSimulatorService.java)
+- [`DispenseCommandService`](../iot/simulator/src/main/java/com/scentstation/simulator/service/DispenseCommandService.java)
+- [`HeartbeatService`](../iot/simulator/src/main/java/com/scentstation/simulator/service/HeartbeatService.java)
+- [`TelemetryService`](../iot/simulator/src/main/java/com/scentstation/simulator/service/TelemetryService.java)
+- [`SimulatorController`](../iot/simulator/src/main/java/com/scentstation/simulator/ui/SimulatorController.java)
+
+## 6. Luồng và trạng thái
+
+Xem [business-workflows](business-workflows.md) để biết các sequence và quy tắc chuyển trạng thái; [database-design](database-design.md) là nguồn đặc tả cột và constraint.
+
+ Thành phần trọng tâm
+| Thành phần | Trách nhiệm |
+|---|---|
+| CurrentUserService, SecurityConfig, JwtService | Xác thực và kiểm tra actor |
+| KioskCatalogService, OrderService | Catalog và đơn theo máy/khe |
+| PaymentService, MockPaymentProvider | Thanh toán mô phỏng, kiểm tra trạng thái |
+| DispenseService, MQTT router | Điều phối lệnh, xử lý phản hồi |
+| MonitoringService, HeartbeatMonitor | Cập nhật heartbeat/telemetry, offline |
+| DispenseReconciliationService, OrderReconciliationService | Đối soát và quyết định tài chính |
+| VerificationRequestService, TechnicalVerificationService, TechnicalVerificationApprovalService | Phiếu xác minh, biên bản và quyết định |
+| SlotRecoveryService | Gỡ khóa lịch sử theo bằng chứng và điều kiện an toàn |
+| VerifiedRefillService, RefillService | Khóa/nạp/ghi tồn kho và lịch sử |
+| WorkInboxController | Tổng hợp việc cần xử lý theo trạng thái |
+
+## 2. Thiết kế nhất quán dữ liệu
+Đơn và lệnh liên kết qua order ID; command token UUID dùng tra cứu thiết bị. Lệnh vật lý và thanh toán có vòng đời độc lập. Biên bản xác minh được ghi qua audit_logs và maintenance_logs, không tạo bảng mới. Khóa refill dùng `DISABLED` cùng audit marker; không đồng nhất với vô hiệu hóa thông thường. Refill xác minh dùng transaction READ_COMMITTED, khóa khe, kiểm tra product/volume kỳ vọng và telemetry mới; sau ghi thành công mới cho phép bán theo trạng thái tính lại.
+
+## 3. Luồng trạng thái khái niệm
 ```mermaid
 flowchart TD
-  App --> AuthProvider
-  AuthProvider --> Router
-  Router --> AdminLayout
-  Router --> KioskLayout
-  AdminLayout --> UsersPage
-  AdminLayout --> TenantsPage
-  AdminLayout --> LocationsPage
-  AdminLayout --> ProductsPage
-  AdminLayout --> MachinesPage
-  AdminLayout --> InventoryPage
-  KioskLayout --> ProductSelection
-  ProductSelection --> Checkout
-  Checkout --> PaymentProgress
-  PaymentProgress --> DispenseProgress
-  DispenseProgress --> ResultScreen
+ P[Đơn chờ thanh toán] -->|hết hạn| E[EXPIRED]
+ P -->|mock thành công| C[Lệnh xịt]
+ C -->|RESULT thành công| S[DISPENSED]
+ C -->|RESULT thất bại| F[FAILED]
+ C -->|thiếu kết quả| R[REVIEW / UNCERTAIN]
+ R -->|bằng chứng thành công| S
+ R -->|bằng chứng thất bại| F
+ F -->|hoàn mock hợp lệ| X[REFUNDED]
+ R -->|phục hồi an toàn + duyệt hỗ trợ| X
 ```
+Sơ đồ rút gọn nghiệp vụ, không thay thế enum/validation trong Java. Unknown refund không chuyển command sang FAILED và không tự trừ tồn kho.
 
-## 26. Bảo mật — threat model và điểm kiểm soát
-
-| Mối đe dọa | Điểm tấn công | Kiểm soát bắt buộc | Test cần có |
-|---|---|---|---|
-| Cross-tenant read | ID trên path/query | Query scoped tenant ở service/repository | User A đọc ID tenant B |
-| Cross-tenant write | Payload location/machine | Verify ownership toàn bộ FK liên quan | Gắn slot với product tenant khác |
-| Privilege escalation | Role/user status | Server-side `@PreAuthorize` + kiểm tra service | Brand admin nâng quyền platform |
-| JWT forgery | Authorization header | Signature, expiration, user status | JWT sai signature / expired |
-| Replay dispense | MQTT command/event | commandId idempotency + device dedupe | Gửi lại ACK/command nhiều lần |
-| Fake payment callback | Webhook endpoint | Verify signature, amount, order, provider reference | Webhook giả và lệch số tiền |
-| Double inventory decrement | Concurrent callbacks | Transaction + unique event key | Hai ACK SUCCESS đồng thời |
-| Device impersonation | MQTT broker | Per-device credentials, topic ACL, TLS | Device A publish topic B |
-| Sensitive log leak | App logs | Mask JWT, password, payment secrets | Scan logs khi lỗi |
-
-## 27. Kiểm thử chi tiết theo mức độ
-
-| ID | Cấp | Kịch bản | Kết quả mong đợi | Trạng thái tài liệu |
-|---|---|---|---|---|
-| SEC-01 | Integration | Không có token truy cập route protected | 401 theo contract | Cần chạy |
-| SEC-02 | Integration | Role không đủ quyền | 403 | Cần chạy |
-| TEN-01 | Integration | User tenant A GET user tenant B | Không lộ dữ liệu | Cần chạy |
-| TEN-02 | Integration | User tenant A PUT tenant B | Bị chặn | Cần chạy |
-| MAC-01 | Integration | Máy thuộc location khác tenant | Bị chặn | Thiết kế |
-| SLOT-01 | Integration | Slot liên kết product tenant khác | Bị chặn | Thiết kế |
-| PAY-01 | Integration | Webhook thanh toán lặp | Một lần chuyển PAID | Thiết kế |
-| PAY-02 | Integration | Webhook giả / sai số tiền | Không chuyển PAID | Thiết kế |
-| DSP-01 | E2E | Phun thành công | Một execution SUCCESS và một ledger decrement | Thiết kế |
-| DSP-02 | E2E | ACK SUCCESS gửi hai lần | Tồn kho chỉ giảm một lần | Thiết kế |
-| DSP-03 | E2E | Timeout nhưng máy có thể đã phun | UNKNOWN, không tự retry | Thiết kế |
-| DSP-04 | E2E | Thiết bị trả FAILED | Không trừ tồn kho | Thiết kế |
-| IOT-01 | Integration | Device khác publish sai topic | Bị broker từ chối | Thiết kế |
-| INV-01 | Integration | Refill song song dispense | Không âm tồn, ledger nhất quán | Thiết kế |
-| UI-01 | E2E | Kiosk mất mạng lúc chờ phun | Không phát lệnh mới tự động | Thiết kế |
-
-**Định nghĩa hoàn thành:** có unit test service, integration test security/repository, API smoke test, migration check, và ít nhất một E2E mock/simulator cho chuỗi order→payment→dispense→inventory. Tất cả test case phải lưu bằng chứng và commit/branch được chạy; không đánh dấu Pass chỉ dựa trên thiết kế.
-
-## 28. Deployment và vận hành — ranh giới hiện có / dự kiến
-
-**[HIỆN CÓ]** `backend/src/main/resources/application.properties` cấu hình MySQL `localhost:3306/scentstation`, API port `8080`, `app.api.base-path=/api/v1`, `ddl-auto=validate`, JWT secret qua biến môi trường. **[THIẾT KẾ]** Tách profile dev/test/prod, Docker Compose, secrets management, broker TLS, PostgreSQL/Supabase migration, monitoring và CI/CD. Không đưa thông tin kết nối thật vào tài liệu hoặc repository.
-
-### 28.1 Checklist trước demo
-
-1. Kiểm tra `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` và JDBC URL bằng environment; không commit `.env` thật.
-2. Khởi tạo schema MySQL khớp Entity; `ddl-auto=validate` phải pass khi khởi động.
-3. Đăng nhập, đọc danh sách tenant/user đúng quyền; chạy regression 014–017.
-4. Khi 018–020 merge, kiểm tra migration, dữ liệu mẫu, CRUD và tenant isolation.
-5. Với Sprint 5, kiểm tra payment mock và MQTT simulator trước khi nối phần cứng; diễn tập timeout/ACK lặp.
-6. Ghi rõ kết quả test, hash commit, ngày và người thực hiện vào `docs/test-reports/`.
-
-## 29. Open issues / quyết định cần nhóm xác nhận
-
-| ID | Quyết định | Rủi ro nếu bỏ qua |
-|---|---|---|
-| DEC-01 | Chuẩn hóa DDL trùng `CREATE TABLE` | Schema drift, khó migrate |
-| DEC-02 | Contract MQTT JSON + QoS/ACL/TTL | Thiết bị và backend không tương thích |
-| DEC-03 | Chính sách timeout và đối soát dispense | Phun trùng hoặc sai tồn kho |
-| DEC-04 | Payment provider / mock và chữ ký callback | Xác nhận thanh toán giả |
-| DEC-05 | Chiến lược outbox / publish-after-commit | Lệnh mất hoặc phát trước commit |
-| DEC-06 | Định nghĩa inventory unit (ml/lần phun) | Hạch toán sai số lượng |
-| DEC-07 | Thiết kế trạng thái machine vs connection | Hiển thị sai tình trạng vận hành |
-| DEC-08 | Mốc chuyển MySQL sang Supabase PostgreSQL | Phá tương thích nhánh đang phát triển |
-| DEC-09 | Quy tắc HTTP 403/404 khi cross-tenant | Lộ tồn tại tài nguyên |
-| DEC-10 | Cơ chế xác thực kiosk/device | Lộ token và chiếm quyền thiết bị |
-
-## 30. Ma trận truy vết module — nguồn — trạng thái
-
-| Module | Task | Nguồn kiểm tra | Trạng thái tại bản ZIP |
-|---|---|---|---|
-| Authentication | TASK-014 | `AuthController`, `AuthService`, `JwtService` | Có source |
-| JWT / Spring Security | TASK-015 | `SecurityConfig`, `JwtAuthenticationFilter` | Có source |
-| RBAC | TASK-016 | `Role`, `CurrentUserService`, annotation | Có source |
-| User / Tenant | TASK-017 | `UserController`, `TenantController` và service | Có source |
-| Location / Product | TASK-018 | Source TASK-019 + Surefire 89/89 | Chưa xác nhận merge |
-| Machine | TASK-019 | SRS + schema + nhánh chưa có trong ZIP | Chưa xác nhận merge |
-| Machine Slot | TASK-020 | Source ZIP sau sửa conflict + automated tests | PR gốc #64 đã merge; bản fix chưa merge |
-| Integration | TASK-021 | Test plan | Chưa xác nhận triển khai |
-| MQTT | TASK-022 | `iot/protocol/mqtt-message-contract.md` (draft) | Chưa xác nhận code |
-| Kiosk Dispense | TASK-023 | SRS + sequence/activity | Thiết kế |
-| Payment | TASK-024 | SRS + sequence/activity | Thiết kế |
-| Order / Dispense | TASK-025 | SRS + schema | Thiết kế |
-| Inventory / Refill | TASK-026 | SRS + schema | Thiết kế |
-| Monitoring / Alerts | TASK-027 | SRS + schema | Thiết kế |
-| Frontend Foundation | TASK-028 | Kế hoạch frontend | Chưa xác nhận code |
-
-## 31. Quy tắc cập nhật tài liệu
-
-- Khi merge task, cập nhật đồng thời route thực tế, DTO, schema diff, trạng thái module, sequence, test evidence.
-- Mọi thay đổi hợp đồng IoT/payment phải version hóa và cập nhật cả simulator lẫn backend.
-- Không tự ý đổi `database/schema.sql` chỉ để khớp ví dụ trong tài liệu; cần review migration riêng.
-- Bản này là **baseline theo ZIP đầu vào**; trạng thái có thể thay đổi sau khi nhóm merge các nhánh mới.
-
-
-# Đặc tả triển khai đã đối chiếu — quản lý danh mục và thiết bị
-
-Phần này ưu tiên khi ví dụ thiết kế trước đó khác với API hiện hành. Các module chưa có controller tương ứng vẫn là thiết kế, không phải API đã xác nhận chạy.
-
-## Location & Product Management
-
-## Implemented routes
-
-| Method | Route | Description |
-|---|---|---|
-| GET | `/api/v1/locations` | List locations; optional `status`, `name`, `tenantId` |
-| GET | `/api/v1/locations/{id}` | Location detail |
-| POST | `/api/v1/locations` | Create location |
-| PUT | `/api/v1/locations/{id}` | Update name, address, description |
-| DELETE | `/api/v1/locations/{id}` | Soft-delete (`status=INACTIVE`) |
-| GET | `/api/v1/products` | List products; optional `status`, `name`, `tenantId` |
-| GET | `/api/v1/products/{id}` | Product detail |
-| POST | `/api/v1/products` | Create product |
-| PUT | `/api/v1/products/{id}` | Update product details (SKU and tenant are immutable) |
-| DELETE | `/api/v1/products/{id}` | Soft-delete (`status=INACTIVE`) |
-
-## Authorization and tenant scope
-
-- `PLATFORM_SUPER_ADMIN`: can read/manage all tenants. When creating a Location or Product, `tenantId` is required in the body.
-- `BRAND_ADMIN`: can read/manage only the tenant ID embedded in the authenticated JWT principal. A body `tenantId` is ignored; a query `tenantId` that differs from the caller tenant is rejected as not found.
-- `OPERATIONS_MANAGER`, `TECHNICIAN`, and `INVENTORY_STAFF`: denied by default. The repository currently has no per-user permission/permission-grant model, so this task does not invent grants for those roles. Extend the service checks only after the team defines the permission source.
-- Tenant scope checks are repeated in the service layer; controller annotations are an additional RBAC boundary.
-
-## Delete protection
-
-- A Location cannot be deactivated while any Machine references it through `machines.location_id`.
-- A Product cannot be deactivated while any Machine Slot references it through `machine_slots.product_id`.
-- Product rows are never physically deleted. Order history keeps its product foreign-key reference and snapshots; setting the product to `INACTIVE` preserves that history.
-
-## Request examples
-
-Brand Admin creates a Location:
-
-```json
-{
-  "name": "District 1 Store",
-  "address": "123 Nguyen Hue, District 1, Ho Chi Minh City",
-  "description": "Retail location"
-}
-```
-
-Platform Super Admin creates a Product (tenantId is required for this role):
-
-```json
-{
-  "tenantId": 1,
-  "sku": "ROSE-001",
-  "name": "Rose Eau de Parfum",
-  "description": "Floral fragrance",
-  "fragranceNotes": "Rose, musk, vanilla",
-  "imageUrl": "https://example.com/rose.jpg",
-  "price": 150000.00,
-  "volumePerSprayMl": 0.10
-}
-```
-
-
-## Machine Management
-
-## Implemented routes
-
-| Method | Route | Description |
-|---|---|---|
-| GET | `/api/v1/machines` | List machines; optional `connectionStatus`, `operationalStatus`, `locationId`, `tenantId` |
-| GET | `/api/v1/machines/{id}` | Machine detail including nested Location info |
-| POST | `/api/v1/machines` | Register a new machine (defaults: `connectionStatus=OFFLINE`, `operationalStatus=ACTIVE`) |
-| PUT | `/api/v1/machines/{id}` | Update `machineCode`, `serialNumber`, `deviceIdentity`, `locationId`, `firmwareVersion` |
-| DELETE | `/api/v1/machines/{id}` | Soft-delete (`operationalStatus=DISABLED`) |
-| PATCH | `/api/v1/machines/{id}/status?status=MAINTENANCE` | Update `operationalStatus` independently (`ACTIVE`, `MAINTENANCE`, `DISABLED`, `ERROR`) |
-| PATCH | `/api/v1/machines/{id}/connection-status?status=OFFLINE` | Update `connectionStatus` independently (`ONLINE`, `OFFLINE`) |
-
-### RBAC và quy tắc nghiệp vụ (đã triển khai)
-
-| Thao tác | PLATFORM_SUPER_ADMIN | BRAND_ADMIN | OPERATIONS_MANAGER | TECHNICIAN | INVENTORY_STAFF |
-|---|---|---|---|---|---|---|
-| GET list/detail | Global | Own | Own | Own | 403 |
-| POST / PUT / DELETE | Global | Own | 403 | 403 | 403 |
-| PATCH operational status | Global | Own | Own, giới hạn | Own, giới hạn | 403 |
-| PATCH connection OFFLINE | Global | 403 | 403 | Own | 403 |
-| PATCH connection ONLINE | 403 | 403 | 403 | 403 | 403 |
-
-- Global: toàn hệ thống; Own: tenant của principal. Controller kiểm tra role; Service kiểm tra lại role và phạm vi dữ liệu.
-- OPS/TECH không được đặt DISABLED hoặc thay đổi operational status của máy đã DISABLED. Admin có thể kích hoạt lại máy.
-- ONLINE không được thiết lập thủ công, kể cả PLATFORM_SUPER_ADMIN; cần xác nhận thiết bị trong luồng IoT tương lai. PATCH OFFLINE không sửa operationalStatus hay lastPingAt.
-- Tạo máy luôn OFFLINE; yêu cầu ONLINE bị từ chối 400. Operational mặc định ACTIVE; hai trạng thái độc lập.
-- Tenant admin không được tạo máy cho tenant khác (403); truy vấn máy/tenant khác trả 404. Platform phải cung cấp tenantId khi tạo; tenant phải ACTIVE. Location tùy chọn, nếu có phải ACTIVE và cùng tenant. Platform chọn location sai tenant: 400; tenant user chọn location ngoài scope: 404.
-- machineCode, serialNumber, deviceIdentity duy nhất toàn hệ thống; trùng hoặc vi phạm ràng buộc khi saveAndFlush trả 409. PUT chỉ sửa trường khác null, không đổi tenant hoặc trạng thái; locationId null không gỡ location. DELETE chỉ đặt DISABLED, không xóa bản ghi.
-
-
-## TASK-021 — Thiết kế kiểm thử tích hợp database
-
-`com.scentstation.integration.DatabaseIntegrationTest` sử dụng `@SpringBootTest`, `@ActiveProfiles("integration")`, `@EnabledIfEnvironmentVariable(named="RUN_INTEGRATION_TESTS", matches="true")` và JdbcTemplate thật. Các method `applicationContextShouldLoad`, `shouldConnectToTestDatabase`, `shouldContainAllRequiredTables`, `shouldConnectToMySqlServer` kiểm tra context, schema đang dùng, số bảng và truy vấn cơ bản. Không ghi dữ liệu. Profile riêng nằm ở test resources, không sửa production configuration. Hibernate validate không chứng minh toàn bộ FK/index hoặc nghiệp vụ liên module. Kết quả 4/4 trong regression cuối 341/341; xem test-report.md.
-
-## TASK-021 — Chính sách cấp tài khoản (27/11/2026)
-
-Thay đổi phạm vi TASK-014/015: không tự đăng ký công khai; `RegisterRequest` đã xóa, `/api/v1/auth/register` không có controller và không còn public. Platform Super Admin được khởi tạo ngoài API cấp tài khoản. Platform Super Admin tạo tenant và cấp Brand Admin hoặc nhân viên cho tenant ACTIVE; Brand Admin chỉ cấp Operations Manager, Technician, Inventory Staff trong tenant của mình. Không role nào được tạo Platform Super Admin qua API. Login vẫn public, JWT bắt buộc cho API quản lý. Đây là thay đổi yêu cầu cần được nhóm xác nhận khi nghiệm thu, không phải hoàn thành Register theo issue cũ.
-
-- `POST /api/v1/tenants`: name bắt buộc tối đa 150, code bắt buộc tối đa 50, chỉ chữ ASCII, số, `_`, `-`; trim name, uppercase code (Locale.ROOT); code duy nhất; ACTIVE mặc định; saveAndFlush, lỗi constraint 409.
-- `POST /api/v1/users`: username 3–100 ký tự ASCII chữ/số/`_.-`, email hợp lệ tối đa 255, fullName tối đa 150, password 8–72 ký tự và tối đa 72 byte UTF-8, roleCode bắt buộc tối đa 50. Username/email trim và lowercase, role uppercase, fullName trim. Platform phải truyền tenantId; Brand Admin lấy tenant từ principal, tenantId khác bị 403. Tenant không tồn tại 404, INACTIVE 409. Username/email trùng 409; role không hợp lệ 400, role hợp lệ nhưng thiếu trong DB 404. BCrypt encode trước saveAndFlush; gán đúng một role từ DB, ACTIVE mặc định; lỗi constraint 409. Response không có passwordHash.
-- GET user/tenant: Platform toàn hệ thống, Brand Admin trong tenant; ngoài scope 404. PUT user chỉ fullName/email; PATCH status ACTIVE/LOCKED/INACTIVE; Brand Admin không sửa tài khoản quản trị, không tự khóa/vô hiệu hóa. PUT tenant cập nhật name/code, Brand Admin chỉ tenant mình. Không có API đổi role hay xóa tenant trong phạm vi này.
-
-### Thiết kế lớp và luồng
-
-TenantController → TenantService → TenantRepository → TenantMapper → TenantResponse. UserController → UserService → CurrentUserService, TenantRepository, RoleRepository, UserRepository, PasswordEncoder, UserMapper → UserResponse. Hai service transactional; saveAndFlush giúp phát hiện lỗi constraint trong service. AuthController → AuthService → UserRepository/PasswordEncoder/JwtService → ApiResponse<AuthResponse>. Login tra username trước email, kiểm tra ACTIVE của user và tenant, BCrypt matches, sinh JWT chứa userId, fullName, tenantId, tenantCode, roles. Filter kiểm tra lại trạng thái và quyền từ DB.
-
-```mermaid
-sequenceDiagram
- participant A as Platform Admin
- participant T as Tenant API
- participant U as User API
- participant D as MySQL
- participant B as Brand Admin
- participant L as Auth API
- A->>T: POST tenants + JWT
- T->>D: saveAndFlush ACTIVE tenant
- T-->>A: 201 TenantResponse
- A->>U: POST users + JWT + tenantId
- U->>D: validate tenant/role, BCrypt, saveAndFlush
- U-->>A: 201 UserResponse
- B->>L: POST login
- L->>D: lookup user, roles, tenant
- L-->>B: 200 accessToken
- B->>U: POST users + JWT (employee)
- U-->>B: 201 UserResponse
-```
-
-Integration: 4 database + 21 authentication + 14 business flow, MockMvc và MySQL thật, rollback fixture. 341 regression PASS; không chứng minh E2E mạng hoặc concurrency.
-
-## Account Management & Tenant Identity
-
-### Components
-
-| Component | Responsibility |
-|---|---|
-| AuthController | Login, profile and password change endpoints |
-| UserController | Administrative user management and password reset |
-| AuthService | Authentication and tenant identity |
-| ProfileService | Current user profile retrieval |
-| PasswordService | Password management |
-| UserService | User management and administrative scope |
-| JwtService | JWT generation and validation |
-| JwtAuthenticationFilter | Authentication, token revocation and mandatory password change enforcement |
-| CurrentUserPrincipal | Authenticated user context |
-| UserRepository | User persistence |
-| User | Account entity and security attributes |
-
-### Password change workflow
-
-1. User sends current password and new password with a valid JWT.
-2. Backend authenticates the request.
-3. PasswordService validates the current password.
-4. The new password is encoded using BCrypt.
-5. The password change requirement is cleared.
-6. Token version is incremented.
-7. Previous JWT access tokens become invalid.
-8. User authenticates again.
-
-### Administrator password reset workflow
-
-1. Administrator requests a password reset for a target user.
-2. Backend verifies role permissions and tenant scope.
-3. The temporary password is encoded and stored.
-4. The mandatory password change flag is enabled.
-5. Token version is incremented.
-6. User authenticates using the temporary password.
-7. Business APIs remain restricted until the password is changed.
-
-### Tenant Identity
-
-Tenant identity is obtained from the authenticated account and its associated tenant.
-
-Frontend uses tenantName for display purposes. Backend authorization does not rely on tenant information supplied by the frontend.
-
-### Security boundary
-
-The frontend is responsible for navigation and user experience. Spring Security and backend services remain responsible for authentication, authorization, tenant isolation and password policy enforcement.
+## 4. Xử lý lỗi
+Validation/role/tenant được kiểm tra trước ghi; khi mất kết nối sau POST, tải lại lịch sử và trạng thái trước retry. Không sửa MySQL trực tiếp để kết thúc đơn. Không dùng Last Result của lệnh khác làm bằng chứng. Xác minh đúng UUID, máy, khe, thời gian và lượng thực tế mô phỏng.
