@@ -1,0 +1,35 @@
+# Overlay: use WITH compose.mqtt.yml, not standalone.
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud,demo
+      APP_KIOSK_DEMO_PAYMENT_ENABLED: 'true'
+      APP_KIOSK_DEMO_MACHINE_ID: '1'
+      CLOUD_DB_URL: ${CLOUD_DB_URL:?Set CLOUD_DB_URL}
+      CLOUD_DB_USERNAME: ${CLOUD_DB_USERNAME:?Set CLOUD_DB_USERNAME}
+      CLOUD_DB_PASSWORD: ${CLOUD_DB_PASSWORD:?Set CLOUD_DB_PASSWORD}
+      CLOUD_JWT_SECRET: ${CLOUD_JWT_SECRET:?Set CLOUD_JWT_SECRET}
+      KIOSK_TOKEN_SECRET: ${KIOSK_TOKEN_SECRET:?Set KIOSK_TOKEN_SECRET}
+      CLOUD_MQTT_ENABLED: 'true'
+      CLOUD_DISPENSE_SCHEDULER_ENABLED: 'true'
+      MONITORING_SCHEDULER_ENABLED: 'true'
+      MQTT_BROKER_URL: tcp://mosquitto:1883
+      MQTT_CLIENT_ID: scentstation-backend-docker
+      MQTT_USERNAME: scentstation-backend
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_KIOSK_MACHINE_ID: ${VITE_KIOSK_MACHINE_ID:-1}
+        VITE_KIOSK_MACHINE_CODE: ${VITE_KIOSK_MACHINE_CODE:-SCENT-M001}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '127.0.0.1:8088:80'
