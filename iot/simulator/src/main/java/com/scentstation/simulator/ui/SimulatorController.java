@@ -12,6 +12,9 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.event.ActionEvent;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
@@ -37,6 +40,8 @@ public class SimulatorController {
     @FXML private Label connectionBadgeLabel;
     @FXML private Label pumpStateLabel;
     @FXML private Label activeCommandLabel;
+    @FXML private Button copyCommandIdButton;
+    private String lastCommandId = "";
     @FXML private Label lastResultLabel;
     @FXML private Label sprayAnimationLabel;
     @FXML private Circle sprayPulseCircle;
@@ -94,6 +99,7 @@ public class SimulatorController {
                 if (newVal == SimulationScenario.DEVICE_ERROR) {
                     updatePumpBadge(PumpState.ERROR, null);
                 } else if (newVal == SimulationScenario.OFFLINE) {
+                    clearCurrentCommand("OFFLINE — no new command received");
                     updatePumpBadge(PumpState.OFFLINE, null);
                 } else {
                     updatePumpBadge(PumpState.IDLE, null);
@@ -110,9 +116,13 @@ public class SimulatorController {
                 new DispenseCommandService.Listener() {
                     @Override
                     public void onCommandReceived(DispenseCommand command) {
-                        Platform.runLater(() -> activeCommandLabel.setText(
-                                command.commandId() + " | Slot " + command.slotId() + " | " + command.volumeMl() + " ml"
-                        ));
+                        Platform.runLater(() -> {
+                            if (scenarioComboBox.getValue() == SimulationScenario.OFFLINE) return;
+                            lastCommandId = command.commandId();
+                            lastResultLabel.setText("Pending result for " + lastCommandId);
+                            copyCommandIdButton.setDisable(false);
+                            activeCommandLabel.setText(lastCommandId + " | Slot " + command.slotId() + " | " + command.volumeMl() + " ml");
+                        });
                     }
 
                     @Override
@@ -129,7 +139,9 @@ public class SimulatorController {
                     public void onCommandCompleted(ProcessedCommand record) {
                         Platform.runLater(() -> {
                             String err = record.errorCode() != null ? " (" + record.errorCode() + ")" : "";
-                            lastResultLabel.setText(record.commandId() + " -> " + record.result() + err);
+                            if (record.commandId().equals(lastCommandId) && scenarioComboBox.getValue() != SimulationScenario.OFFLINE) {
+                                lastResultLabel.setText(record.commandId() + " -> " + record.result() + err);
+                            }
                             refreshSlots();
                         });
                     }
@@ -189,15 +201,84 @@ public class SimulatorController {
         });
     }
 
+    private boolean copyToClipboard(String value) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(value);
+        return Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    @FXML
+    public void handleCopyCommandId() {
+        if (!lastCommandId.isBlank()) {
+            appendLog(copyToClipboard(lastCommandId) ? "[UI] Command ID copied." : "[WARN] Clipboard unavailable.");
+        }
+    }
+
+    @FXML
+    public void handleLookupEvidence() {
+        TextInputDialog input = new TextInputDialog(lastCommandId);
+        input.setTitle("Local command evidence");
+        input.setHeaderText("Read-only SQLite lookup — no MQTT command sent");
+        input.setContentText("Command ID (UUID):");
+        input.getEditor().setPrefColumnCount(38);
+        input.setOnShown(event -> input.getEditor().selectAll());
+        input.showAndWait().map(String::trim).filter(id -> !id.isEmpty()).ifPresent(id -> {
+            String evidence;
+            try {
+                evidence = simulatorService.findCommandEvidence(id).map(record ->
+                        "Command ID: " + record.commandId() + "\nMachine: " + record.machineId()
+                        + "\nDevice: " + record.deviceIdentity() + "\nOrder: " + record.orderId()
+                        + "\nSlot: " + record.slotId() + "\nRequested ml: " + record.volumeMl()
+                        + "\nLocal state: " + record.status() + "\nLocal result: " + record.result()
+                        + "\nActual ml: " + record.volumeDispensedMl() + "\nError: " + record.errorCode()
+                        + "\nRecorded UTC: " + record.updatedAt()
+                        + "\n" + (record.status() == CommandStatus.DONE
+                            ? "Recorded simulation result (not physical measurement)."
+                            : "Execution outcome is not established; do not infer zero volume."))
+                        .orElse("No matching local record for this machine/device.");
+            } catch (RuntimeException ex) {
+                evidence = "Lookup failed: " + ex.getMessage();
+            }
+            Alert dialog = new Alert(Alert.AlertType.INFORMATION);
+            dialog.setTitle("Local command evidence");
+            dialog.setHeaderText("SQLite record (read-only)");
+            TextArea details = new TextArea(evidence);
+            details.setEditable(false);
+            details.setWrapText(true);
+            details.setPrefRowCount(13);
+            dialog.getDialogPane().setContent(details);
+            dialog.setResizable(true);
+            ButtonType copy = new ButtonType("Copy evidence", ButtonBar.ButtonData.OTHER);
+            dialog.getButtonTypes().add(copy);
+            Button copyButton = (Button) dialog.getDialogPane().lookupButton(copy);
+            copyButton.addEventFilter(ActionEvent.ACTION, event -> {
+                if (copyToClipboard(details.getText())) {
+                    copyButton.setText("Copied");
+                } else {
+                    copyButton.setText("Copy failed — retry");
+                }
+                event.consume();
+            });
+            dialog.showAndWait();
+        });
+    }
+
     @FXML
     public void handleConnect() {
         String prevMachineId = config.getMachineId();
+        String prevDeviceIdentity = config.getDeviceIdentity();
         config.setBrokerUrl(brokerUrlField.getText().trim());
         config.setMachineId(machineIdField.getText().trim());
         config.setDeviceIdentity(deviceIdentityField.getText().trim());
         config.setMqttUsername(usernameField.getText().trim());
         config.setMqttPassword(passwordField.getText());
 
+        if (!config.getMachineId().equals(prevMachineId) || !config.getDeviceIdentity().equals(prevDeviceIdentity)) {
+            lastCommandId = "";
+            activeCommandLabel.setText("None");
+            lastResultLabel.setText("None");
+            copyCommandIdButton.setDisable(true);
+        }
         if (!config.getMachineId().equals(prevMachineId)) {
             simulatorService.reloadDeviceStorageIfNeeded();
             refreshSlots();
@@ -292,9 +373,17 @@ public class SimulatorController {
         }
     }
 
+    private void clearCurrentCommand(String message) {
+        lastCommandId = "";
+        activeCommandLabel.setText("None");
+        lastResultLabel.setText(message);
+        copyCommandIdButton.setDisable(true);
+    }
+
     private void onConnectionChanged(boolean connected, String reason) {
         Platform.runLater(() -> {
             updateConnectionBadge(connected, reason);
+            if (!connected) clearCurrentCommand("OFFLINE — no current result");
 
             if (connected) {
                 updateWindowTitle();

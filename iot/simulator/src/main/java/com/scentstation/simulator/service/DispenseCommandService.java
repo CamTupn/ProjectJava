@@ -148,11 +148,10 @@ public class DispenseCommandService {
                 ? command.durationMs()
                 : config.getDispenseDurationMs();
 
-        // Scenario: EMPTY_SLOT or actual insufficient remaining volume
-        if (currentScenario == SimulationScenario.EMPTY_SLOT
-                || slot.getRemainingMl().compareTo(command.volumeMl()) < 0
+        // Reject only when local cartridge state indicates insufficient fluid.
+        if (slot.getRemainingMl().compareTo(command.volumeMl()) < 0
                 || "EMPTY".equalsIgnoreCase(slot.getStatus())) {
-            logger.accept("[SCENARIO] EMPTY_SLOT / insufficient fluid on " + command.slotId());
+            logger.accept("[COMMAND] EMPTY_SLOT / insufficient fluid on " + command.slotId());
             ProcessedCommand done = commandRepository.completeCommandAndDeductSlot(
                     command.commandId(), "FAILED", "EMPTY_SLOT", BigDecimal.ZERO, null
             );
@@ -176,19 +175,20 @@ public class DispenseCommandService {
             return done;
         }
 
-        // Simulate pump actuation (NORMAL or TIMEOUT)
+        if (currentScenario == SimulationScenario.TIMEOUT_BEFORE_DISPENSE) {
+            ProcessedCommand done = commandRepository.completeCommandAndDeductSlot(
+                    command.commandId(), "FAILED", "TIMEOUT_BEFORE_DISPENSE", BigDecimal.ZERO, null);
+            listener.onPumpStateChanged(PumpState.IDLE, command.slotId(), 0);
+            logger.accept("[SCENARIO] Local FAILED (no pump actuation, no RESULT published): " + command.commandId());
+            listener.onCommandCompleted(done);
+            return done;
+        }
+
+        // Simulate pump actuation (NORMAL or TIMEOUT_AFTER_DISPENSE)
         listener.onPumpStateChanged(PumpState.DISPENSING, command.slotId(), durationMs);
         simulatePumpActuation(durationMs);
 
-        // Scenario: TIMEOUT -> ACK was sent, pump ran, but result is never published
-        if (currentScenario == SimulationScenario.TIMEOUT) {
-            logger.accept("[SCENARIO] TIMEOUT simulated for commandId=" + command.commandId()
-                    + " (ACK sent, no RESULT published).");
-            listener.onPumpStateChanged(PumpState.IDLE, command.slotId(), 0);
-            return commandRepository.findByCommandId(command.commandId()).orElse(null);
-        }
-
-        // Scenario: NORMAL -> deduct fluid & mark DONE atomically in SQLite
+        // Persist successful actuation and deduct fluid atomically in SQLite
         BigDecimal newRemaining = slot.getRemainingMl().subtract(command.volumeMl());
         if (newRemaining.compareTo(BigDecimal.ZERO) < 0) {
             newRemaining = BigDecimal.ZERO;
@@ -205,6 +205,11 @@ public class DispenseCommandService {
 
         listener.onPumpStateChanged(PumpState.IDLE, command.slotId(), 0);
         listener.onSlotsUpdated();
+        if (currentScenario == SimulationScenario.TIMEOUT_AFTER_DISPENSE) {
+            logger.accept("[SCENARIO] Local SUCCESS (fluid deducted, no RESULT published): " + command.commandId());
+            listener.onCommandCompleted(done);
+            return done;
+        }
         publishResultEvent(
                 command.commandId(),
                 command.slotId(),

@@ -206,6 +206,12 @@ public class DeviceSimulatorService {
         commandExecutor.submit(() -> dispenseCommandService.processCommand(cmd));
     }
 
+    public java.util.Optional<ProcessedCommand> findCommandEvidence(String commandId) {
+        return commandRepository.findByCommandId(commandId)
+                .filter(record -> config.getMachineId().equals(record.machineId())
+                        && config.getDeviceIdentity().equals(record.deviceIdentity()));
+    }
+
     public List<ProcessedCommand> getRecentCommands() {
         return commandRepository.findRecent(20);
     }

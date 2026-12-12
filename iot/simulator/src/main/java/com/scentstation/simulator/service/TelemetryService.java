@@ -61,7 +61,7 @@ public class TelemetryService {
                 config.getTelemetryIntervalSeconds()
         );
 
-        scheduledTask = scheduler.scheduleAtFixedRate(
+        scheduledTask = scheduler.scheduleWithFixedDelay(
                 this::publishTelemetryOnce,
                 2,
                 interval,

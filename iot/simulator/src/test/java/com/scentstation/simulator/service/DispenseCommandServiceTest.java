@@ -127,13 +127,30 @@ class DispenseCommandServiceTest {
     }
 
     @Test
-    void emptySlotScenarioShouldReturnFailed() {
-        scenario.set(SimulationScenario.EMPTY_SLOT);
-        ProcessedCommand res = service.processCommand(buildCmd("cmd-empty-1", "101", "2.00"));
+    void emptyCartridgeShouldReturnFailedWithoutDeduction() {
+        assertInsufficientFluid("0.00");
+    }
+
+    @Test
+    void insufficientNonzeroVolumeShouldReturnFailedWithoutDeduction() {
+        assertInsufficientFluid("0.10");
+    }
+
+    private void assertInsufficientFluid(String remaining) {
+        BigDecimal volume = new BigDecimal(remaining);
+        SlotState slot = slotRepository.findByMachineIdAndSlotId("1", "101").orElseThrow();
+        slot.setRemainingMl(volume);
+        slotRepository.save(slot);
+        ProcessedCommand res = service.processCommand(buildCmd("cmd-empty-1", "101", "0.12"));
 
         assertEquals(CommandStatus.DONE, res.status());
         assertEquals("FAILED", res.result());
         assertEquals("EMPTY_SLOT", res.errorCode());
+        assertEquals(0, BigDecimal.ZERO.compareTo(res.volumeDispensedMl()));
+        assertEquals(2, publishedEvents.size());
+        assertTrue(publishedEvents.get(0).contains("DISPENSE_ACK"));
+        assertTrue(publishedEvents.get(1).contains("EMPTY_SLOT"));
+        assertEquals(0, volume.compareTo(slotRepository.findByMachineIdAndSlotId("1", "101").orElseThrow().getRemainingMl()));
     }
 
     @Test
@@ -144,13 +161,33 @@ class DispenseCommandServiceTest {
     }
 
     @Test
-    void timeoutScenarioShouldSendAckButNoResultAndKeepInProgress() {
-        scenario.set(SimulationScenario.TIMEOUT);
-        ProcessedCommand res = service.processCommand(buildCmd("cmd-timeout-1", "101", "2.00"));
-
-        assertEquals(CommandStatus.IN_PROGRESS, res.status());
+    void timeoutBeforeDispenseRecordsZeroWithoutPublishingResult() {
+        scenario.set(SimulationScenario.TIMEOUT_BEFORE_DISPENSE);
+        DispenseCommand cmd = buildCmd("cmd-before", "101", "0.12");
+        ProcessedCommand result = service.processCommand(cmd);
+        assertEquals(CommandStatus.DONE, result.status());
+        assertEquals("FAILED", result.result());
+        assertEquals(0, BigDecimal.ZERO.compareTo(result.volumeDispensedMl()));
         assertEquals(1, publishedEvents.size());
-        assertTrue(publishedEvents.get(0).contains("\"DISPENSE_ACK\""));
+        assertTrue(publishedEvents.get(0).contains("DISPENSE_ACK"));
+        assertEquals(result, commandRepository.findByCommandId(cmd.commandId()).orElseThrow());
+        service.processCommand(cmd);
+        assertEquals(0, new BigDecimal("50.00").compareTo(slotRepository.findByMachineIdAndSlotId("1", "101").orElseThrow().getRemainingMl()));
+    }
+
+    @Test
+    void timeoutAfterDispensePersistsSuccessAndDeductsOnlyOnce() {
+        scenario.set(SimulationScenario.TIMEOUT_AFTER_DISPENSE);
+        DispenseCommand cmd = buildCmd("cmd-after", "101", "0.12");
+        ProcessedCommand result = service.processCommand(cmd);
+        assertEquals(CommandStatus.DONE, result.status());
+        assertEquals("SUCCESS", result.result());
+        assertEquals(0, new BigDecimal("0.12").compareTo(result.volumeDispensedMl()));
+        assertEquals(1, publishedEvents.size());
+        assertTrue(publishedEvents.get(0).contains("DISPENSE_ACK"));
+        assertEquals(result, commandRepository.findByCommandId(cmd.commandId()).orElseThrow());
+        service.processCommand(cmd);
+        assertEquals(0, new BigDecimal("49.88").compareTo(slotRepository.findByMachineIdAndSlotId("1", "101").orElseThrow().getRemainingMl()));
     }
 
     @Test
