@@ -1,6 +1,6 @@
 # ScentStation IoT Device Simulator (JavaFX)
 
-Ứng dụng Desktop độc lập mô phỏng phần cứng thiết bị IoT (ESP32, máy bơm, vòi xịt, bình chứa nước hoa và cảm biến mức dung dịch) cho hệ thống **ScentStation — TASK-037**.
+Ứng dụng Desktop độc lập mô phỏng phần cứng thiết bị IoT (ESP32, máy bơm, vòi xịt, bình chứa nước hoa và cảm biến mức dung dịch) cho hệ thống **ScentStation**.
 
 Simulator giao tiếp với Spring Boot Backend thông qua MQTT, sử dụng SQLite để lưu trữ trạng thái bình chứa và lịch sử xử lý lệnh.
 

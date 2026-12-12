@@ -21,6 +21,6 @@ Live MQTT transport verification was completed on 2026-11-30 using Eclipse Mosqu
 
 Verified scenarios include authenticated bidirectional communication, device topic isolation, inbound message validation, typed Spring event publication, automatic reconnection, resubscription and Java gateway command publishing through a real broker.
 
-See [TASK-022](../../docs/tasks/TASK-022.md) for implementation details and test evidence.
+See [architecture](../../docs/architecture-design.md) and [testing](../../docs/testing-document.md) for implementation context and test evidence.
 
 Cross-module business processing, physical dispensing and inventory updates require separate integration verification.

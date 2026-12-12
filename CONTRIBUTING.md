@@ -98,7 +98,7 @@ Mẫu:
 Mỗi commit nên chứa một thay đổi có ý nghĩa. Dùng mô tả ngắn, rõ ràng và nhất quán. Có thể thêm `(refs #1)` để tham chiếu Issue, ví dụ:
 
 ```bash
-git add docs/software-requirement-specification.md
+git add docs/software-requirement-specifications.md
 git commit -m "docs(TASK-001): update SRS (refs #1)"
 ```
 
@@ -185,8 +185,8 @@ ProjectJava/
 | Brief, SRS, đặc tả | `docs/` |
 | Use Case, Activity, Sequence, ERD, kiến trúc | `docs/diagrams/` |
 | Thiết kế database, schema | `docs/database/` |
-| API specification, request/response mẫu | `docs/api/` |
-| Báo cáo test, bằng chứng kiểm thử | `docs/test-reports/` |
+| API specification, request/response mẫu | `docs/api-documentation.md` |
+| Báo cáo test, bằng chứng kiểm thử | `docs/testing-document.md` |
 | Biên bản họp, quyết định nhóm | `docs/meeting-notes/` |
 | Backend | `backend/` |
 | Frontend | `frontend/` |
