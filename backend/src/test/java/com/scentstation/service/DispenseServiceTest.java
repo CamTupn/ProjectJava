@@ -2,6 +2,7 @@ package com.scentstation.service;
 
 import com.scentstation.contract.DispenseRequest;
 import com.scentstation.contract.DispenseNotice;
+import com.scentstation.contract.InventoryPort;
 import com.scentstation.common.security.CurrentUserPrincipal;
 import com.scentstation.common.security.CurrentUserService;
 import com.scentstation.entity.*;
@@ -52,6 +53,9 @@ class DispenseServiceTest {
     @Mock
     private CurrentUserPrincipal currentUser;
 
+    @Mock
+    private InventoryPort inventoryPort;
+
     private DispenseService service;
 
     private Order order;
@@ -71,7 +75,8 @@ class DispenseServiceTest {
                 orderRepository,
                 machineRepository,
                 slotRepository,
-                currentUserService
+                currentUserService,
+                inventoryPort
         );
 
         machine = new Machine();
@@ -156,6 +161,26 @@ class DispenseServiceTest {
         when(commandRepository.findByTokenForUpdate(
                 "command-50"
         )).thenReturn(Optional.of(command));
+    }
+
+    private void prepareResultCandidate(DispenseCommand command) {
+        // A real projection avoids Mockito's default zero for nullable Long IDs.
+        var candidate = new DispenseCommandRepository.DispatchCandidate() {
+            public Long getMachineId() { return command.getMachine().getId(); }
+            public Long getSlotId() { return command.getSlot().getId(); }
+            public Long getOrderId() { return command.getOrder() == null ? null : command.getOrder().getId(); }
+        };
+        when(commandRepository.findResultCandidate("command-50")).thenReturn(Optional.of(candidate));
+    }
+
+    private void prepareResult(DispenseCommand command) {
+        prepareResultCandidate(command);
+        when(machineRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(machine));
+        when(slotRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(slot));
+        if (command.getOrder() != null) {
+            when(orderRepository.findByIdForUpdate(40L)).thenReturn(Optional.of(order));
+        }
+        prepareToken(command);
     }
 
     private void prepareCommandLock(
@@ -408,7 +433,7 @@ class DispenseServiceTest {
     void recordsSuccessfulExecution() {
 
         DispenseCommand command =createCommand(DispenseCommandStatus.ACKNOWLEDGED);
-        prepareToken(command);
+        prepareResult(command);
         when(executionRepository.save(any(DispenseExecution.class)
         )).thenAnswer(
                 invocation -> invocation.getArgument(0)
@@ -426,10 +451,58 @@ class DispenseServiceTest {
     }
 
     @Test
+    void resultLocksParentsBeforeCommand() {
+        DispenseCommand command = createCommand(DispenseCommandStatus.SENT);
+        prepareResult(command);
+        when(executionRepository.save(any(DispenseExecution.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        service.recordNotice(notice(DispenseExecutionStatus.SUCCESS, VOLUME));
+        var locks = inOrder(machineRepository, slotRepository, orderRepository, commandRepository);
+        locks.verify(machineRepository).findByIdForUpdate(20L);
+        locks.verify(slotRepository).findByIdForUpdate(30L);
+        locks.verify(orderRepository).findByIdForUpdate(40L);
+        locks.verify(commandRepository).findByTokenForUpdate("command-50");
+    }
+
+    @Test
+    void diagnosticResultDoesNotLockOrder() {
+        DispenseCommand command = createCommand(DispenseCommandStatus.SENT);
+        command.setOrder(null);
+        command.setCommandType(DispenseCommandType.DIAGNOSTIC);
+        prepareResult(command);
+        when(executionRepository.save(any(DispenseExecution.class)))
+                .thenAnswer(invocation -> {
+                    DispenseExecution execution = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(execution, "id", 91L);
+                    return execution;
+                });
+        service.recordNotice(notice(DispenseExecutionStatus.SUCCESS, VOLUME));
+        verifyNoInteractions(orderRepository);
+        var writes = inOrder(executionRepository, inventoryPort);
+        writes.verify(executionRepository).save(any(DispenseExecution.class));
+        writes.verify(executionRepository).flush();
+        writes.verify(inventoryPort).recordSuccessfulDispense(91L);
+        assertEquals(DispenseCommandStatus.SUCCESS, command.getStatus());
+    }
+
+    @Test
+    void diagnosticFailureDoesNotDeductStock() {
+        DispenseCommand command = createCommand(DispenseCommandStatus.SENT);
+        command.setOrder(null);
+        command.setCommandType(DispenseCommandType.DIAGNOSTIC);
+        prepareResult(command);
+        when(executionRepository.save(any(DispenseExecution.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        service.recordNotice(notice(DispenseExecutionStatus.FAILED, BigDecimal.ZERO));
+        verifyNoInteractions(inventoryPort);
+        assertEquals(DispenseCommandStatus.FAILED, command.getStatus());
+    }
+
+    @Test
     void recordsFailedExecutionWithZeroVolume() {
 
         DispenseCommand command = createCommand(DispenseCommandStatus.SENT);
-        prepareToken(command);
+        prepareResult(command);
         when(executionRepository.save(any(DispenseExecution.class)
         )).thenAnswer(
                 invocation -> invocation.getArgument(0)
@@ -447,7 +520,7 @@ class DispenseServiceTest {
 
         DispenseCommand command = createCommand(DispenseCommandStatus.SENT);
 
-        prepareToken(command);
+        prepareResult(command);
         assertThrows(ResourceConflictException.class,() -> service.recordNotice(
                 notice(DispenseExecutionStatus.SUCCESS,new BigDecimal("0.50"))
             )
@@ -461,7 +534,7 @@ class DispenseServiceTest {
         DispenseCommand command =
                 createCommand(DispenseCommandStatus.SENT);
 
-        prepareToken(command);
+        prepareResult(command);
         assertThrows(ResourceConflictException.class,
                 () -> service.recordNotice(
                         notice(DispenseExecutionStatus.FAILED, VOLUME))
@@ -475,7 +548,7 @@ class DispenseServiceTest {
         DispenseCommand command =
                 createCommand(DispenseCommandStatus.SENT);
 
-        prepareToken(command);
+        prepareResult(command);
 
         assertThrows(
                 ResourceConflictException.class,
@@ -496,7 +569,7 @@ class DispenseServiceTest {
                         DispenseCommandStatus.SENT
                 );
 
-        prepareToken(command);
+        prepareResultCandidate(command);
 
         DispenseNotice invalid =
                 new DispenseNotice(
@@ -524,7 +597,7 @@ class DispenseServiceTest {
                         DispenseCommandStatus.PENDING
                 );
 
-        prepareToken(command);
+        prepareResult(command);
 
         assertThrows(
                 ResourceConflictException.class,
@@ -545,7 +618,7 @@ class DispenseServiceTest {
                         DispenseCommandStatus.SUCCESS
                 );
 
-        prepareToken(command);
+        prepareResult(command);
 
         DispenseExecution existing =
                 new DispenseExecution();
@@ -581,7 +654,7 @@ class DispenseServiceTest {
                         DispenseCommandStatus.UNCERTAIN
                 );
 
-        prepareToken(command);
+        prepareResult(command);
 
         when(executionRepository.save(
                 any(DispenseExecution.class)
@@ -916,5 +989,34 @@ class DispenseServiceTest {
             assertEquals(DispenseCommandStatus.PENDING, command.getStatus());
             assertNull(command.getSentAt());
             verify(commandRepository, never()).saveAndFlush(any());
+    }
+    @Test
+    void matchingLateDeviceResultDoesNotPublishApprovedTechnicalOutcome() {
+        DispenseCommand command = createCommand(DispenseCommandStatus.SUCCESS);
+        prepareResult(command);
+        DispenseExecution existing = new DispenseExecution();
+        existing.setCommand(command); existing.setExecutionStatus(DispenseExecutionStatus.SUCCESS);
+        existing.setHardwareTelemetry("{\"volumeDispensedMl\":1.00,\"source\":\"APPROVED_TECHNICAL_VERIFICATION\",\"verificationId\":5}");
+        when(executionRepository.findByCommand_Id(50L)).thenReturn(Optional.of(existing));
+        var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        service.setApplicationEventPublisher(publisher);
+        assertSame(existing,service.recordNotice(notice(DispenseExecutionStatus.SUCCESS,VOLUME)));
+        verifyNoInteractions(publisher);
+        verify(executionRepository,never()).save(any());
+    }
+    @Test
+    void conflictingLateDeviceResultCannotOverwriteApprovedTechnicalOutcome() {
+        DispenseCommand command = createCommand(DispenseCommandStatus.SUCCESS);
+        prepareResult(command);
+        DispenseExecution existing = new DispenseExecution();
+        existing.setCommand(command); existing.setExecutionStatus(DispenseExecutionStatus.SUCCESS);
+        existing.setHardwareTelemetry("{\"volumeDispensedMl\":1.00,\"source\":\"APPROVED_TECHNICAL_VERIFICATION\",\"verificationId\":5}");
+        when(executionRepository.findByCommand_Id(50L)).thenReturn(Optional.of(existing));
+        var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        service.setApplicationEventPublisher(publisher);
+        assertThrows(ResourceConflictException.class,()->service.recordNotice(notice(DispenseExecutionStatus.FAILED,BigDecimal.ZERO)));
+        assertEquals(DispenseCommandStatus.SUCCESS,command.getStatus());
+        verifyNoInteractions(publisher);
+        verify(executionRepository,never()).save(any());
     }
 }

@@ -37,6 +37,10 @@ public interface DispenseCommandRepository
     Optional<DispenseCommand> findByOrder_Id(Long orderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM DispenseCommand c WHERE c.order.id = :orderId")
+    Optional<DispenseCommand> findByOrderIdForUpdate(@Param("orderId") Long orderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT c FROM DispenseCommand c
             WHERE c.id = :id
@@ -54,10 +58,26 @@ public interface DispenseCommandRepository
             @Param("token") String token
     );
 
+    @Query("""
+            SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END
+            FROM DispenseCommand c WHERE c.slot.id = :slotId AND c.status IN :statuses
+              AND NOT (c.status = com.scentstation.entity.DispenseCommandStatus.UNCERTAIN AND EXISTS (
+                SELECT a.id FROM AuditLog a WHERE a.entityType = 'DISPENSE_COMMAND'
+                  AND a.entityId = c.id AND a.tenantId = c.machine.tenantId
+                  AND a.action = 'RECOVER_UNCERTAIN_SLOT'))
+            """)
     boolean existsBySlot_IdAndStatusIn(
-            Long slotId,
-            Collection<DispenseCommandStatus> statuses
+            @Param("slotId") Long slotId,
+            @Param("statuses") Collection<DispenseCommandStatus> statuses
     );
+
+    @Query("""
+            SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END
+            FROM AuditLog a WHERE a.entityType = 'DISPENSE_COMMAND'
+              AND a.entityId = :commandId AND a.tenantId = :tenantId
+              AND a.action = 'RECOVER_UNCERTAIN_SLOT'
+            """)
+    boolean isSlotRecoveryRecorded(@Param("commandId") Long commandId, @Param("tenantId") Long tenantId);
 
     @EntityGraph(attributePaths = {
             "order", "machine", "slot"
@@ -115,6 +135,20 @@ public interface DispenseCommandRepository
                 @Param("id") Long id,
                 @Param("status") DispenseCommandStatus status
         );
+    /** Scalar lookup avoids loading a stale command before acquiring its write lock. */
+    @Query("""
+            SELECT c.machine.id AS machineId, c.slot.id AS slotId, o.id AS orderId
+            FROM DispenseCommand c LEFT JOIN c.order o WHERE c.id = :id
+            """)
+    Optional<DispatchCandidate> findReconciliationCandidate(@Param("id") Long id);
+
+    /** Read only IDs before acquiring locks in the common machine/slot/order/command order. */
+    @Query("""
+            SELECT c.machine.id AS machineId, c.slot.id AS slotId, o.id AS orderId
+            FROM DispenseCommand c LEFT JOIN c.order o WHERE c.commandToken = :token
+            """)
+    Optional<DispatchCandidate> findResultCandidate(@Param("token") String token);
+
     @Query(value = """
             SELECT COUNT(*) FROM dispense_commands c
             LEFT JOIN dispense_executions e ON e.command_id = c.id

@@ -31,11 +31,13 @@ public class OrderRecoveryJob {
     private static final int BATCH_SIZE = 100;
 
     private final OrderRepository orderRepository;
+    private final StalledOrderRecoveryService recovery;
 
     public OrderRecoveryJob(
-            OrderRepository orderRepository
+            OrderRepository orderRepository, StalledOrderRecoveryService recovery
     ) {
         this.orderRepository = orderRepository;
+        this.recovery = recovery;
     }
 
     @Scheduled(
@@ -55,6 +57,12 @@ public class OrderRecoveryJob {
                 );
 
         for (Order order : stalledOrders) {
+            try {
+                if (!recovery.recover(order.getId(), cutoff)) continue;
+            } catch (RuntimeException ex) {
+                log.warn("Recovery deferred for order {}", order.getId(), ex);
+                continue;
+            }
 
             log.warn(
                     "ORDER_RECONCILIATION_REQUIRED: "

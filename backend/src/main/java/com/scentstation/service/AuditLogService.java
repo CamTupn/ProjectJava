@@ -68,6 +68,9 @@ public class AuditLogService {
     );
 
     private static final Map<AuditAction, Set<String>> OLD_SNAPSHOT_WHITELIST = Map.ofEntries(
+            Map.entry(AuditAction.RECOVER_UNCERTAIN_SLOT, Set.of("commandStatus", "volumeMl")),
+            Map.entry(AuditAction.RECONCILE_DISPENSE, Set.of("commandStatus", "executionStatus", "actualVolumeMl")),
+            Map.entry(AuditAction.RECONCILE_ORDER, Set.of("orderStatus")),
             Map.entry(AuditAction.START_MAINTENANCE, Set.of("maintenanceStatus")),
             Map.entry(AuditAction.RESOLVE_MAINTENANCE, Set.of("maintenanceStatus")),
             Map.entry(AuditAction.CLOSE_MAINTENANCE_TICKET, Set.of("maintenanceStatus")),
@@ -85,10 +88,16 @@ public class AuditLogService {
             Map.entry(AuditAction.CHANGE_MACHINE_STATUS, Set.of("operationalStatus")),
             Map.entry(AuditAction.CHANGE_MACHINE_CONNECTION_STATUS, Set.of("connectionStatus")),
             Map.entry(AuditAction.UPDATE_MACHINE_SLOT, Set.of("slotStatus")),
-            Map.entry(AuditAction.CHANGE_SLOT_STATUS, Set.of("slotStatus"))
+            Map.entry(AuditAction.CHANGE_SLOT_STATUS, Set.of("slotStatus", "refillLock"))
     );
 
     private static final Map<AuditAction, Set<String>> NEW_SNAPSHOT_WHITELIST = Map.ofEntries(
+            Map.entry(AuditAction.RECOVER_UNCERTAIN_SLOT, Set.of("commandStatus", "volumeMl", "machineId", "slotId", "evidenceId", "recoveryNote")),
+            Map.entry(AuditAction.APPROVE_TECHNICAL_VERIFICATION, Set.of("commandId", "technicianId", "verificationOutcome", "evidenceId", "commandStatus", "executionId", "actualVolumeMl")),
+            Map.entry(AuditAction.REJECT_TECHNICAL_VERIFICATION, Set.of("commandId", "technicianId", "verificationOutcome", "evidenceId", "commandStatus", "decisionReason")),
+            Map.entry(AuditAction.SUBMIT_TECHNICAL_VERIFICATION, Set.of("commandStatus", "verificationOutcome", "actualVolumeMl", "evidenceType", "evidenceId")),
+            Map.entry(AuditAction.RECONCILE_DISPENSE, Set.of("commandStatus", "executionStatus", "actualVolumeMl", "reasonCode", "evidenceType", "evidenceId", "executionId")),
+            Map.entry(AuditAction.RECONCILE_ORDER, Set.of("orderStatus", "reasonCode", "evidenceType", "evidenceId")),
             Map.entry(AuditAction.CREATE_MAINTENANCE_TICKET, Set.of("maintenanceStatus")),
             Map.entry(AuditAction.ASSIGN_MAINTENANCE_TICKET, Set.of("maintenanceStatus", "technicianId")),
             Map.entry(AuditAction.START_MAINTENANCE, Set.of("maintenanceStatus")),
@@ -118,8 +127,22 @@ public class AuditLogService {
             Map.entry(AuditAction.CHANGE_MACHINE_CONNECTION_STATUS, Set.of("connectionStatus")),
             Map.entry(AuditAction.CREATE_MACHINE_SLOT, Set.of("slotStatus")),
             Map.entry(AuditAction.UPDATE_MACHINE_SLOT, Set.of("configurationChanged", "slotStatus")),
-            Map.entry(AuditAction.CHANGE_SLOT_STATUS, Set.of("slotStatus"))
+            Map.entry(AuditAction.CHANGE_SLOT_STATUS, Set.of("slotStatus", "refillLock"))
     );
+
+    // A generic disabled slot must never be reopened by the refill workflow.
+    public boolean hasRefillLock(Long tenantId, Long slotId) {
+        return auditLogRepository.findByTenantIdAndEntityTypeAndEntityIdAndActionInOrderByIdDesc(
+                tenantId, AuditAction.ENTITY_MACHINE_SLOT, slotId,
+                java.util.List.of(AuditAction.CHANGE_SLOT_STATUS.name()))
+                .stream().findFirst().map(row -> {
+                    try {
+                        var values = objectMapper.readValue(row.getNewValues(), java.util.Map.class);
+                        return Boolean.TRUE.equals(values.get("refillLock"))
+                                && "DISABLED".equals(values.get("slotStatus"));
+                    } catch (Exception ex) { return false; }
+                }).orElse(false);
+    }
 
     private final AuditLogRepository auditLogRepository;
     private final CurrentUserService currentUserService;
@@ -236,6 +259,11 @@ public class AuditLogService {
      * Internal generic recorder enforcing per-action whitelists and transaction consistency.
      * Never pass raw entities, request bodies, credentials, or secrets.
      */
+    // Called under the existing command lock, before appending a report.
+    public boolean technicalReportExists(Long tenantId, Long commandId, Long logId) {
+        return auditLogRepository.countTechnicalReportsForLog(tenantId, commandId, logId) > 0;
+    }
+
     @Transactional(propagation = Propagation.REQUIRED)
     public AuditLog record(
             AuditAction action,
@@ -328,6 +356,24 @@ public class AuditLogService {
                 filter != null ? filter.to() : null,
                 pageable
         ).map(this::toResponse);
+    }
+
+    /** Narrow history endpoint: never grants access to unrelated audit actions. */
+    @Transactional(readOnly = true)
+    public Page<AuditLogResponse> getReconciliationHistory(String type, Long entityId, Integer page, Integer size) {
+        CurrentUserPrincipal current = currentUserService.getCurrentUser();
+        boolean manager = current.isPlatformSuperAdmin() || current.hasRole("BRAND_ADMIN")
+                || current.hasRole("OPERATIONS_MANAGER");
+        boolean dispense = "DISPENSE_COMMAND".equals(type);
+        if (!dispense && !"ORDER".equals(type)) throw new IllegalArgumentException("Invalid reconciliation type");
+        if (!manager && !(current.hasRole("TECHNICIAN") && dispense && entityId != null)) {
+            throw new AccessDeniedException("Reconciliation history is restricted");
+        }
+        if (entityId != null && entityId <= 0) throw new IllegalArgumentException("Invalid entity ID");
+        Long tenant = resolveScopedTenantIdForList(current, null);
+        String action = dispense ? AuditAction.RECONCILE_DISPENSE.name() : AuditAction.RECONCILE_ORDER.name();
+        return auditLogRepository.search(tenant, null, action, type, entityId, null, null,
+                buildPageable(page, size, null)).map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -470,7 +516,7 @@ public class AuditLogService {
 
     private Object sanitizeValue(String key, Object value) {
         return switch (key) {
-            case "fullNameChanged", "emailChanged", "configurationChanged" -> {
+            case "fullNameChanged", "emailChanged", "configurationChanged", "refillLock" -> {
                 if (!(value instanceof Boolean)) {
                     throw new IllegalArgumentException("Audit change flag must be boolean");
                 }
@@ -513,14 +559,28 @@ public class AuditLogService {
                 }
                 yield status;
             }
-            case "technicianId", "userId", "machineId", "refillId" -> positiveId(value);
+            case "orderStatus" -> validatedEnumName(key, value, Set.of(
+                    "PENDING_PAYMENT", "PAID", "DISPENSING", "DISPENSED", "FAILED", "EXPIRED", "REFUNDED", "REVIEW"));
+            case "commandStatus" -> validatedEnumName(key, value, enumNames(com.scentstation.entity.DispenseCommandStatus.values()));
+            case "executionStatus" -> validatedEnumName(key, value, enumNames(com.scentstation.entity.DispenseExecutionStatus.values()));
+            case "decisionReason" -> validatedEnumName(key, value, enumNames(com.scentstation.dto.request.TechnicalVerificationDecisionRequest.RejectionReason.values()));
+            case "verificationOutcome" -> validatedEnumName(key, value, enumNames(com.scentstation.dto.request.TechnicalVerificationRequest.Outcome.values()));
+            case "reasonCode" -> validatedEnumName(key, value, enumNames(com.scentstation.entity.ReconciliationReason.values()));
+            case "evidenceType" -> validatedEnumName(key, value, enumNames(com.scentstation.entity.ReconciliationEvidenceType.values()));
+            case "commandId", "technicianId", "userId", "machineId", "refillId", "evidenceId", "executionId", "slotId" -> positiveId(value);
             case "roleIds" -> {
                 if (!(value instanceof List<?> ids) || ids.size() > 100) {
                     throw new IllegalArgumentException("Invalid audit role IDs");
                 }
                 yield ids.stream().map(this::positiveId).toList();
             }
-            case "volumeMl", "addedMl" -> {
+            case "recoveryNote" -> {
+                if (!(value instanceof String note) || note.isBlank() || note.length() > 500) {
+                    throw new IllegalArgumentException("Invalid recovery note");
+                }
+                yield note;
+            }
+            case "volumeMl", "addedMl", "actualVolumeMl" -> {
                 BigDecimal decimal = decimalValue(value);
                 if (decimal.signum() < 0) {
                     throw new IllegalArgumentException("Invalid audit volume");
@@ -529,6 +589,17 @@ public class AuditLogService {
             }
             default -> throw new IllegalArgumentException("Unsupported audit snapshot field");
         };
+    }
+
+    private static Set<String> enumNames(Enum<?>[] values) {
+        return java.util.Arrays.stream(values).map(Enum::name).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private static String validatedEnumName(String key, Object value, Set<String> allowed) {
+        if (!(value instanceof String name) || !allowed.contains(name)) {
+            throw new IllegalArgumentException("Invalid audit " + key);
+        }
+        return name;
     }
 
     private BigDecimal decimalValue(Object value) {

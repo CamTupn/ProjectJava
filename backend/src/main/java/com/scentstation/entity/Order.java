@@ -57,10 +57,10 @@ public class Order {
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;
 
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
     public Order() {
@@ -160,5 +160,16 @@ public class Order {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+    @jakarta.persistence.PrePersist
+    private void initializeUtcTimestamps() {
+        var now = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        if (createdAt == null) createdAt = now;
+        updatedAt = now;
+    }
+
+    @jakarta.persistence.PreUpdate
+    private void updateUtcTimestamp() {
+        updatedAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
     }
 }

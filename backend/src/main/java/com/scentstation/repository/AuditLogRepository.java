@@ -10,6 +10,21 @@ import org.springframework.data.repository.query.Param;
 
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
 
+    boolean existsByTenantIdAndEntityTypeAndEntityIdAndActionIn(
+            Long tenantId, String entityType, Long entityId, java.util.Collection<String> actions);
+
+    @Query(value = """
+            SELECT COUNT(*) FROM audit_logs
+            WHERE tenant_id = :tenantId AND entity_type = 'DISPENSE_COMMAND'
+              AND entity_id = :commandId AND action = 'SUBMIT_TECHNICAL_VERIFICATION'
+              AND JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.evidenceId')) = CAST(:logId AS CHAR)
+            """, nativeQuery = true)
+    long countTechnicalReportsForLog(@Param("tenantId") Long tenantId,
+            @Param("commandId") Long commandId, @Param("logId") Long logId);
+
+    java.util.List<AuditLog> findByTenantIdAndEntityTypeAndEntityIdAndActionInOrderByIdDesc(
+            Long tenantId, String entityType, Long entityId, java.util.Collection<String> actions);
+
     @Query("""
             SELECT a FROM AuditLog a
             WHERE (:tenantId IS NULL OR a.tenantId = :tenantId)

@@ -3,6 +3,7 @@ package com.scentstation.service;
 import com.scentstation.contract.CommandView;
 import com.scentstation.contract.DispenseNotice;
 import com.scentstation.contract.DispensePort;
+import com.scentstation.contract.InventoryPort;
 import com.scentstation.contract.DispenseRequest;
 import com.scentstation.contract.DispenseResultEvent;
 import org.springframework.context.ApplicationEventPublisher;
@@ -24,7 +25,9 @@ import com.scentstation.repository.DispenseExecutionRepository;
 import com.scentstation.repository.MachineRepository;
 import com.scentstation.repository.MachineSlotRepository;
 import com.scentstation.repository.OrderRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -49,19 +52,22 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
     private final MachineRepository machineRepository;
     private final MachineSlotRepository slotRepository;
     private final CurrentUserService currentUserService;
+    private final InventoryPort inventoryPort;
 
     public DispenseService(DispenseCommandRepository commandRepository,
                            DispenseExecutionRepository executionRepository,
                            OrderRepository orderRepository,
                            MachineRepository machineRepository,
                            MachineSlotRepository slotRepository,
-                           CurrentUserService currentUserService) {
+                           CurrentUserService currentUserService,
+                           InventoryPort inventoryPort) {
         this.commandRepository = commandRepository;
         this.executionRepository = executionRepository;
         this.orderRepository = orderRepository;
         this.machineRepository = machineRepository;
         this.slotRepository = slotRepository;
         this.currentUserService = currentUserService;
+        this.inventoryPort = inventoryPort;
     }
 
     @Override
@@ -302,8 +308,29 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
         }
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DispenseExecution recordNotice(DispenseNotice notice) {
+        // Do not lock the command before its FK parents: reconciliation and dispatch
+        // already hold machine -> slot -> order when they acquire the command lock.
+        var candidate = commandRepository.findResultCandidate(notice.commandToken())
+                .orElseThrow(() -> new ResourceNotFoundException("Dispense command not found"));
+        if (!Objects.equals(candidate.getMachineId(), notice.machineId())) {
+            throw new ResourceConflictException("Dispense result belongs to another machine");
+        }
+        Machine machine = machineRepository.findByIdForUpdate(candidate.getMachineId())
+                .orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
+        MachineSlot slot = slotRepository.findByIdForUpdate(candidate.getSlotId())
+                .orElseThrow(() -> new ResourceNotFoundException("Slot not found"));
+        Order order = candidate.getOrderId() == null ? null : orderRepository
+                .findByIdForUpdate(candidate.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         DispenseCommand command = findByToken(notice.commandToken());
+        if (!Objects.equals(command.getMachine().getId(), machine.getId())
+                || !Objects.equals(command.getSlot().getId(), slot.getId())
+                || !Objects.equals(command.getOrder() == null ? null : command.getOrder().getId(),
+                        order == null ? null : order.getId())) {
+            throw new ResourceConflictException("Dispense command scope changed");
+        }
         if (!command.getMachine().getId().equals(notice.machineId())) {
             throw new ResourceConflictException("Dispense result belongs to another machine");
         }
@@ -323,7 +350,23 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
             throw new ResourceConflictException("Failed dispense must report zero volume");
         }
         DispenseExecution existing = executionRepository.findByCommand_Id(command.getId()).orElse(null);
+        // Recovery established a new stock baseline, not the old execution outcome.
+        // Keep the late device event available to MonitoringService without changing stock/order.
+        if (commandRepository.isSlotRecoveryRecorded(command.getId(), machine.getTenantId())) {
+            return existing;
+        }
         if (existing != null && existing.getExecutionStatus() != DispenseExecutionStatus.UNCERTAIN) {
+            if (isApprovedTechnicalResult(existing)) {
+                // A later device message must not bypass REC-04 payment review or overwrite
+                // the approved physical decision. Conflicting results require investigation.
+                if (existing.getExecutionStatus() != notice.status()) {
+                    throw new ResourceConflictException("Device result conflicts with approved technical verification");
+                }
+                return existing;
+            }
+            if (notice.status() == DispenseExecutionStatus.SUCCESS) {
+                deductDiagnosticStock(command, existing);
+            }
             publishOutcome(command, existing.getExecutionStatus().name(), existing.getErrorCode(), existing.getId());
             return existing;
         }
@@ -340,9 +383,23 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
         commandRepository.save(command);
         DispenseExecution saved = executionRepository.save(existing);
         if (saved != null) {
+            if (command.getCommandType() == DispenseCommandType.DIAGNOSTIC
+                    && saved.getExecutionStatus() == DispenseExecutionStatus.SUCCESS) {
+                // Inventory uses native queries; flush the command and execution first.
+                executionRepository.flush();
+                deductDiagnosticStock(command, saved);
+            }
             publishOutcome(command, notice.status().name(), notice.errorCode(), saved.getId());
         }
         return saved;
+    }
+
+    private void deductDiagnosticStock(DispenseCommand command, DispenseExecution execution) {
+        if (command.getCommandType() == DispenseCommandType.DIAGNOSTIC
+                && command.getOrder() == null
+                && execution.getExecutionStatus() == DispenseExecutionStatus.SUCCESS) {
+            inventoryPort.recordSuccessfulDispense(execution.getId());
+        }
     }
 
     public void markUncertain(DispenseCommand command) {
@@ -420,6 +477,17 @@ public class DispenseService implements DispensePort, ApplicationEventPublisherA
 
         commandRepository.save(command);
         publishOutcome(command, "UNCERTAIN", "TIMEOUT", null);
+    }
+
+    private boolean isApprovedTechnicalResult(DispenseExecution execution) {
+        String telemetry = execution.getHardwareTelemetry();
+        if (telemetry == null) return false;
+        try {
+            return "APPROVED_TECHNICAL_VERIFICATION".equals(new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(telemetry).path("source").asText());
+        } catch (Exception ex) {
+            throw new ResourceConflictException("Stored execution telemetry is invalid");
+        }
     }
 
     private void publishOutcome(DispenseCommand command, String status, String error, Long executionId) {

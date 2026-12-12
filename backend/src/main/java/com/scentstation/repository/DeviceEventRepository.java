@@ -14,6 +14,15 @@ public interface DeviceEventRepository
 
     @Query("""
         SELECT e FROM DeviceEvent e
+        WHERE e.machine.id = :machineId AND e.eventType = 'RESULT'
+          AND (e.message = :successMessage OR e.message = :failedMessage)
+        ORDER BY e.occurredAt DESC, e.id DESC
+        """)
+    Page<DeviceEvent> findReconciliationEvidence(@Param("machineId") Long machineId,
+            @Param("successMessage") String successMessage, @Param("failedMessage") String failedMessage, Pageable pageable);
+
+    @Query("""
+        SELECT e FROM DeviceEvent e
         WHERE e.machine.tenantId = :tenantId
           AND e.machine.id = :machineId
         ORDER BY e.occurredAt DESC, e.id DESC
