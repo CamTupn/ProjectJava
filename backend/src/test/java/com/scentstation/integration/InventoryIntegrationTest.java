@@ -51,7 +51,7 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
-class InventoryIntegrationTest {
+class InventoryIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

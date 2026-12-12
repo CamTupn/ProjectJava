@@ -74,6 +74,8 @@
                     <Label text="Last Command:" styleClass="field-label"/>
                     <Label fx:id="activeCommandLabel" text="None" wrapText="true" styleClass="mono-info"/>
 
+                    <Button fx:id="copyCommandIdButton" text="Copy Command ID" disable="true" onAction="#handleCopyCommandId"/>
+                    <Button text="Lookup command evidence" onAction="#handleLookupEvidence"/>
                     <Label text="Last Result:" styleClass="field-label"/>
                     <Label fx:id="lastResultLabel" text="None" wrapText="true" styleClass="mono-info"/>
 

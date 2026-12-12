@@ -113,7 +113,17 @@ public class MaintenanceTicketService {
     }
     @Transactional
     public MaintenanceTicketResponse create(CreateMaintenanceTicketRequest req) {
-        var p = require("OPERATIONS_MANAGER");
+        return createForActor(req, require("OPERATIONS_MANAGER"));
+    }
+    MaintenanceTicketResponse requestVerification(Long commandId, Long machineId) {
+        var p = actor();
+        if (!p.hasRole("BRAND_ADMIN") && !p.hasRole("OPERATIONS_MANAGER")) throw new AccessDeniedException("Tenant manager required");
+        String title = "[DISPENSE #" + commandId + "] Verification";
+        return tickets.findFirstByTenantIdAndMachineIdAndTitleAndStatusNotOrderByIdDesc(p.tenantId(), machineId, title, CANCELLED)
+                .map(t -> response(t,false)).orElseGet(() -> createForActor(new CreateMaintenanceTicketRequest(machineId, null, title,
+                    "Investigate recorded dispense outcome. Record evidence in a WORK_LOG starting with [DISPENSE #" + commandId + "]. Do not repeat dispensing.", "HIGH"), p));
+    }
+    private MaintenanceTicketResponse createForActor(CreateMaintenanceTicketRequest req, CurrentUserPrincipal p) {
         if (req.machineId()==null || req.machineId()<=0) throw new IllegalArgumentException("machineId is required");
         var machine = machines.findById(req.machineId()).filter(m -> Objects.equals(m.getTenantId(),p.tenantId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
@@ -190,7 +200,7 @@ public class MaintenanceTicketService {
     @Transactional
     public MaintenanceLogResponse addLog(Long id, MaintenanceLogRequest req) {
         var p=require("TECHNICIAN"); var t=lock(id,p,true); expect(t,IN_PROGRESS);
-        return logResponse(append(t,p,"WORK_LOG",Map.of("description",required(req.description(),4000),"status",IN_PROGRESS.name())));
+        return logResponse(append(t,p,"WORK_LOG",Map.of("description",required(req.description(),4000),"status",IN_PROGRESS.name())),t.getTenantId());
     }
     @Transactional
     public MaintenanceTicketResponse resolve(Long id, ResolveMaintenanceRequest req) {
@@ -216,10 +226,11 @@ public class MaintenanceTicketService {
     public Page<MaintenanceLogResponse> history(Long id, Pageable pageable) {
         var p=reader(); var t=read(id,p);
         if (pageable.isUnpaged()) pageable=PageRequest.of(0,20);
-        return logs.findScopedHistory(t.getId(),t.getTenantId(),restricted(p)?p.userId():null,PageRequest.of(pageable.getPageNumber(),Math.min(pageable.getPageSize(),100),Sort.by("createdAt","id"))).map(this::logResponse);
+        return logs.findScopedHistory(t.getId(),t.getTenantId(),restricted(p)?p.userId():null,PageRequest.of(pageable.getPageNumber(),Math.min(pageable.getPageSize(),100),Sort.by("createdAt","id"))).map(l -> logResponse(l,t.getTenantId()));
     }
-    private MaintenanceLogResponse logResponse(MaintenanceLog l) {
-        return new MaintenanceLogResponse(l.getId(),l.getTicketId(),l.getPerformedByUserId(),l.getAction(),l.getDescription(),l.getCreatedAt());
+    private MaintenanceLogResponse logResponse(MaintenanceLog l, Long tenantId) {
+        var actor = userSummary(l.getPerformedByUserId(),tenantId);
+        return new MaintenanceLogResponse(l.getId(),l.getTicketId(),l.getPerformedByUserId(),l.getAction(),l.getDescription(),l.getCreatedAt(),actor == null ? null : actor.fullName());
     }
     private MaintenanceTicketResponse.UserSummary userSummary(Long id, Long tenant) {
         return id==null?null:users.findByIdAndTenant_Id(id,tenant).map(u -> new MaintenanceTicketResponse.UserSummary(u.getId(),u.getFullName())).orElse(null);

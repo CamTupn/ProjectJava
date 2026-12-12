@@ -10,7 +10,7 @@ const names: Record<Action, [string, string]> = {
   start: ['Bắt đầu bảo trì', 'Start maintenance'], log: ['Thêm nhật ký', 'Add work log'],
   resolve: ['Hoàn thành sửa chữa', 'Complete repair'], close: ['Nghiệm thu phiếu', 'Accept and close'], cancel: ['Hủy phiếu', 'Cancel ticket'],
 }
-export default function MaintenanceWorkflow({ ticket, vi, technician, operations, onChanged }: { ticket: MaintenanceTicket; vi: boolean; technician: boolean; operations: boolean; onChanged: () => void }) {
+export default function MaintenanceWorkflow({ ticket, vi, technician, operations, onChanged, verification = false }: { ticket: MaintenanceTicket; vi: boolean; technician: boolean; operations: boolean; onChanged: () => void; verification?: boolean }) {
   const [action, setAction] = useState<Action | null>(null)
   const [description, setDescription] = useState('')
   const [result, setResult] = useState('')
@@ -19,10 +19,10 @@ export default function MaintenanceWorkflow({ ticket, vi, technician, operations
   const lock = useRef(false)
   const actions: Action[] = []
   if (technician && ticket.status === 'OPEN') actions.push('start')
-  if (technician && ticket.status === 'IN_PROGRESS') actions.push('log', 'resolve')
+  if (technician && !verification && ticket.status === 'IN_PROGRESS') actions.push('log', 'resolve')
   if (operations && ticket.status === 'RESOLVED') actions.push('close')
   if (operations && ticket.status === 'OPEN') actions.push('cancel')
-  const text = (a: Action) => names[a][vi ? 0 : 1]
+  const text = (a: Action) => verification && a === 'start' ? (vi ? 'Bắt đầu xác minh' : 'Start verification') : verification && a === 'close' ? (vi ? 'Nghiệm thu xác minh' : 'Accept verification') : names[a][vi ? 0 : 1]
   function choose(a: Action | null) { setAction(a); setDescription(''); setResult(''); setError('') }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -44,8 +44,8 @@ export default function MaintenanceWorkflow({ ticket, vi, technician, operations
   }
   if (!actions.length) return null
   return <section className={`${panel} space-y-3`}>
-    <h3 className="font-semibold">{vi ? 'Xử lý phiếu bảo trì' : 'Maintenance actions'}</h3>
-    <div className="flex flex-wrap gap-2">{actions.map(a => <button key={a} type="button" disabled={busy} className={`${action === a ? primary : button} ${a === 'cancel' && action !== a ? 'text-red-700' : ''}`} onClick={() => choose(a)}>{text(a)}</button>)}</div>
+    <h3 className="font-semibold">{vi ? 'Việc cần làm tiếp theo' : 'Next action'}</h3><p className="text-sm text-slate-500">{verification ? (vi ? 'Xử lý phiếu xác minh kết quả xịt. Không thay đổi thanh toán hoặc phát lại lệnh xịt.' : 'Handle dispense verification only. Do not change payments or repeat dispensing.') : (vi ? 'Chỉ xử lý công việc liên quan đến thiết bị. Không dùng phiếu bảo trì để xác nhận thanh toán.' : 'Handle device work only. Do not use maintenance tickets to verify payments.')}</p>
+    <div className="flex flex-wrap gap-2">{actions.map(a => <button key={a} type="button" disabled={busy} className={`${action === a || (action === null && a === actions[0]) ? primary : button} ${a === 'cancel' && action !== a ? 'text-red-700' : ''}`} onClick={() => choose(a)}>{text(a)}</button>)}</div>
     {action && actions.includes(action) && <form onSubmit={submit} className="space-y-3 rounded-xl border border-slate-200 p-4">
       <fieldset disabled={busy} className="space-y-3">
         <p className="font-medium">{text(action)}</p>

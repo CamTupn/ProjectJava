@@ -50,7 +50,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
-class AuditLogIntegrationTest {
+class AuditLogIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

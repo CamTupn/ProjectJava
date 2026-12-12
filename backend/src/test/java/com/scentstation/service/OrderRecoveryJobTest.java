@@ -25,6 +25,9 @@ class OrderRecoveryJobTest {
     @Mock
     private OrderRepository orderRepository;
 
+    @Mock
+    private StalledOrderRecoveryService recovery;
+
     @InjectMocks
     private OrderRecoveryJob orderRecoveryJob;
 
@@ -98,7 +101,7 @@ class OrderRecoveryJobTest {
     }
 
     @Test
-    void detectStalledOrdersDoesNotModifyPaidOrder() {
+    void detectStalledOrdersDelegatesPaidOrder() {
 
         Order order = createOrder(
                 100L,
@@ -112,6 +115,7 @@ class OrderRecoveryJobTest {
 
         orderRecoveryJob.detectStalledOrders();
 
+        verify(recovery).recover(eq(100L), any(LocalDateTime.class));
         assertEquals(
                 Order.STATUS_PAID,
                 order.getStatus()
@@ -127,7 +131,7 @@ class OrderRecoveryJobTest {
     }
 
     @Test
-    void detectStalledOrdersDoesNotModifyDispensingOrder() {
+    void detectStalledOrdersDelegatesDispensingOrder() {
 
         Order order = createOrder(
                 101L,
@@ -141,6 +145,7 @@ class OrderRecoveryJobTest {
 
         orderRecoveryJob.detectStalledOrders();
 
+        verify(recovery).recover(eq(101L), any(LocalDateTime.class));
         assertEquals(
                 Order.STATUS_DISPENSING,
                 order.getStatus()

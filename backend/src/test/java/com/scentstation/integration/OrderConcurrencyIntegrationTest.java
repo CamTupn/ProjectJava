@@ -43,7 +43,7 @@ import org.springframework.data.domain.PageRequest;
         named = "RUN_INTEGRATION_TESTS",
         matches = "true"
 )
-class OrderConcurrencyIntegrationTest {
+class OrderConcurrencyIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

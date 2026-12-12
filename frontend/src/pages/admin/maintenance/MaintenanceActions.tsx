@@ -8,7 +8,7 @@ import { maintenanceService } from '../../../services/maintenanceService'
 import { alertService } from '../../../services/alertService'
 import { getApiErrorMessage } from '../../../services/apiClient'
 import { Dialog } from '../monitoring/MonitoringControls'
-import { button, control, panel, primary } from '../monitoring/monitoringUtils'
+import { button, control, panel, primary, label } from '../monitoring/monitoringUtils'
 
 export function CreateTicket({ vi, machines, onClose, onCreated }: { vi: boolean; machines: ScopeRow[]; onClose: () => void; onCreated: (id: number) => void }) {
   const [machine, setMachine] = useState('')
@@ -46,12 +46,12 @@ export function CreateTicket({ vi, machines, onClose, onCreated }: { vi: boolean
         <label className="block space-y-1 text-sm">{vi?'Tiêu đề':'Title'}<input required maxLength={200} className={control} value={title} onChange={e=>setTitle(e.target.value)}/></label>
         <label className="block space-y-1 text-sm">{vi?'Mô tả sự cố':'Issue description'}<textarea required maxLength={4000} rows={4} className={control} value={description} onChange={e=>setDescription(e.target.value)}/></label>
         <label className="block space-y-1 text-sm">{vi?'Mức ưu tiên':'Priority'}<select className={control} value={priority} onChange={e=>setPriority(e.target.value as MaintenancePriority)}>{(['LOW','MEDIUM','HIGH','CRITICAL'] as const).map((p,i)=><option key={p} value={p}>{vi?['Thấp','Trung bình','Cao','Nghiêm trọng'][i]:p}</option>)}</select></label>
-        {machine && <section className={panel}><h3 className="font-medium">{vi?'Cảnh báo liên quan (không bắt buộc)':'Related alert (optional)'}</h3><p className="my-2 text-sm">{alert?`#${alert.id} · ${alert.title}`:(vi?'Không chọn cảnh báo':'No alert selected')}</p>{alert && <button type="button" className={button} onClick={()=>setAlert(null)}>{vi?'Bỏ liên kết':'Clear selection'}</button>}
+        {machine && <details className={panel}><summary className="cursor-pointer font-medium">{vi?'Cảnh báo liên quan (không bắt buộc)':'Related alert (optional)'}</summary><p className="my-2 text-sm">{alert?`#${alert.id} · ${alert.title}`:(vi?'Không chọn cảnh báo':'No alert selected')}</p>{alert && <button type="button" className={button} onClick={()=>setAlert(null)}>{vi?'Bỏ liên kết':'Clear selection'}</button>}
           {!current && <p>{vi?'Đang tải...':'Loading...'}</p>}{current?.error && <p role="alert" className="text-red-700">{current.error}</p>}
-          {current?.data?.content.map(a=><label key={a.id} className="flex items-center gap-2 border-b border-gray-100 py-2 text-sm"><input type="radio" name="relatedAlert" checked={alert?.id===a.id} onChange={()=>setAlert(a)}/>#{a.id} · {a.title} ({a.status})</label>)}
+          {current?.data?.content.map(a=><label key={a.id} className="flex items-center gap-2 border-b border-gray-100 py-2 text-sm"><input type="radio" name="relatedAlert" checked={alert?.id===a.id} onChange={()=>setAlert(a)}/>#{a.id} · {label(a.type,vi)} — {a.title} ({label(a.status,vi)})</label>)}
           {current?.data?.content.length===0 && <p className="text-sm text-slate-500">{vi?'Không có cảnh báo':'No alerts'}</p>}
           <div className="mt-3 flex justify-end gap-2"><button type="button" className={button} disabled={page===0} onClick={()=>setPage(p=>p-1)}>{vi?'Trước':'Previous'}</button><span>{page+1}/{Math.max(1,current?.data?.totalPages??1)}</span><button type="button" className={button} disabled={!current?.data || page+1>=current.data.totalPages} onClick={()=>setPage(p=>p+1)}>{vi?'Sau':'Next'}</button></div>
-        </section>}
+        </details>}
       </fieldset>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <button type="submit" disabled={busy||!machine||!title.trim()||!description.trim()} className={primary}>{busy?(vi?'Đang tạo...':'Creating...'):(vi?'Tạo phiếu':'Create ticket')}</button>

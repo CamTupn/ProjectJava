@@ -386,4 +386,47 @@ class AuditLogServiceTest {
         assertNull(response.newValues());
     }
 
+    @Test
+    void reconciliationAuditKeepsStructuredEvidenceAndDropsUnapprovedFields() {
+        when(currentUserService.getCurrentUser()).thenReturn(new CurrentUserPrincipal(
+                1L, "admin", 7L, "tenant", Set.of("BRAND_ADMIN")));
+        when(auditLogRepository.saveAndFlush(any(AuditLog.class))).thenAnswer(inv -> inv.getArgument(0));
+        var log = auditLogService.record(AuditAction.RECONCILE_DISPENSE,
+                AuditAction.ENTITY_DISPENSE_COMMAND, 55L, 7L, 1L,
+                Map.of("commandStatus", "UNCERTAIN"),
+                Map.of("commandStatus", "SUCCESS", "executionStatus", "SUCCESS",
+                        "actualVolumeMl", new BigDecimal("0.150"), "reasonCode", "DEVICE_RESULT_VERIFIED",
+                        "evidenceType", "DEVICE_EVENT", "evidenceId", 42L, "password", "secret"));
+        assertTrue(log.getOldValues().contains("UNCERTAIN"));
+        assertTrue(log.getNewValues().contains("DEVICE_RESULT_VERIFIED"));
+        assertTrue(log.getNewValues().contains("evidenceId"));
+        assertFalse(log.getNewValues().contains("secret"));
+        assertEquals(7L, log.getTenantId());
+        assertEquals(1L, log.getUserId());
+    }
+
+    @Test
+    void reconciliationAuditRejectsInvalidStatusAndNegativeVolume() {
+        when(currentUserService.getCurrentUser()).thenReturn(new CurrentUserPrincipal(
+                1L, "admin", 7L, "tenant", Set.of("BRAND_ADMIN")));
+        assertThrows(IllegalArgumentException.class, () -> auditLogService.record(
+                AuditAction.RECONCILE_ORDER, AuditAction.ENTITY_ORDER, 55L, 7L, 1L,
+                Map.of("orderStatus", "REVIEW"), Map.of("orderStatus", "COMPLETED")));
+        assertThrows(IllegalArgumentException.class, () -> auditLogService.record(
+                AuditAction.RECONCILE_DISPENSE, AuditAction.ENTITY_DISPENSE_COMMAND, 55L, 7L, 1L,
+                null, Map.of("actualVolumeMl", -1)));
+        org.mockito.Mockito.verifyNoInteractions(auditLogRepository);
+    }
+
+    @Test
+    void reconciliationAuditRejectsCrossTenantAndForgedActor() {
+        when(currentUserService.getCurrentUser()).thenReturn(new CurrentUserPrincipal(
+                1L, "admin", 7L, "tenant", Set.of("BRAND_ADMIN")));
+        assertThrows(AccessDeniedException.class, () -> auditLogService.record(
+                AuditAction.RECONCILE_ORDER, AuditAction.ENTITY_ORDER, 55L, 8L, 1L, null, null));
+        assertThrows(AccessDeniedException.class, () -> auditLogService.record(
+                AuditAction.RECONCILE_ORDER, AuditAction.ENTITY_ORDER, 55L, 7L, 2L, null, null));
+        org.mockito.Mockito.verifyNoInteractions(auditLogRepository);
+    }
+
 }

@@ -26,7 +26,7 @@ import static com.scentstation.entity.MaintenanceTicketStatus.*;
 @SpringBootTest(properties={"dispense.scheduler.enabled=false","monitoring.scheduler.enabled=false","scentstation.mqtt.enabled=false"})
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named="RUN_INTEGRATION_TESTS",matches="true")
-class MaintenanceIntegrationTest {
+class MaintenanceIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired MaintenanceTicketService service;
     @Autowired PlatformTransactionManager tx;

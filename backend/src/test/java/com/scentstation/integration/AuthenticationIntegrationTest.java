@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         matches = "true"
 )
 @Transactional
-class AuthenticationIntegrationTest {
+class AuthenticationIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private MockMvc mockMvc;

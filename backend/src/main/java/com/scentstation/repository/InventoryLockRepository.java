@@ -59,6 +59,11 @@ public interface InventoryLockRepository extends Repository<MachineSlot, Long> {
             FROM dispense_commands c
             LEFT JOIN dispense_executions e ON e.command_id = c.id
             WHERE c.slot_id = :slotId
+              AND NOT (c.status = 'UNCERTAIN' AND EXISTS (
+                    SELECT 1 FROM audit_logs a JOIN machines m ON m.id = c.machine_id
+                    WHERE a.entity_type = 'DISPENSE_COMMAND' AND a.entity_id = c.id
+                      AND a.tenant_id = m.tenant_id AND a.action = 'RECOVER_UNCERTAIN_SLOT'
+              ))
               AND (
                     c.status IN ('PENDING', 'SENT', 'ACKNOWLEDGED', 'UNCERTAIN')
                  OR e.execution_status = 'UNCERTAIN'

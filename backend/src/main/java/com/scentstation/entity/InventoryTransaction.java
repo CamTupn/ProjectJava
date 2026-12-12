@@ -13,7 +13,6 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
 @Table(name = "inventory_transactions")
@@ -49,11 +48,15 @@ public class InventoryTransaction {
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
-    @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     public InventoryTransaction() {
+    }
+
+    @jakarta.persistence.PrePersist
+    private void initializeUtcTimestamp() {
+        if (createdAt == null) createdAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
     }
 
     public Long getId() {

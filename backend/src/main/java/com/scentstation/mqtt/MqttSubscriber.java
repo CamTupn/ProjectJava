@@ -49,11 +49,17 @@ public class MqttSubscriber implements MqttCallbackExtended {
     public void connectComplete(boolean reconnect, String serverURI) {
         try {
             String prefix = "scentstation/+/";
-            client.subscribe(
-                    new String[]{prefix + "status", prefix + "event"},
-                    new int[]{1, 1});
-            log.info("MQTT {} to {}; subscribed to device status and events",
-                    reconnect ? "reconnected" : "connected", serverURI);
+            if (properties.isSplitEventConnection()) {
+                client.subscribe(prefix + "status", 1);
+                log.info("MQTT {} to {}; subscribed to device status (separate event connection)",
+                        reconnect ? "reconnected" : "connected", serverURI);
+            } else {
+                client.subscribe(
+                        new String[]{prefix + "status", prefix + "event"},
+                        new int[]{1, 1});
+                log.info("MQTT {} to {}; subscribed to device status and events",
+                        reconnect ? "reconnected" : "connected", serverURI);
+            }
         } catch (MqttException e) {
             log.error("Unable to subscribe to device topics", e);
         }
@@ -66,6 +72,8 @@ public class MqttSubscriber implements MqttCallbackExtended {
 
     @Override
     public void messageArrived(String topic, MqttMessage message) {
+        // In split mode only the dedicated event connection may handle events.
+        if (properties.isSplitEventConnection() && topic != null && topic.endsWith("/event")) return;
         if (!message.isRetained()) router.route(topic, message.getPayload());
     }
 

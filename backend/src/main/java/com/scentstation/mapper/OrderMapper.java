@@ -5,6 +5,8 @@ import com.scentstation.dto.response.CreateOrderResponse;
 import com.scentstation.dto.response.OrderResponse;
 import com.scentstation.entity.Order;
 import org.springframework.stereotype.Component;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 @Component
 public class OrderMapper {
@@ -27,6 +29,11 @@ public class OrderMapper {
     }
 
     public CreateOrderResponse toKioskResponse(Order order, String accessToken) {
+        String status = order.getStatus();
+        if (Order.STATUS_PENDING_PAYMENT.equals(status) && order.getExpiresAt() != null
+                && !order.getExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+            status = Order.STATUS_EXPIRED;
+        }
         return new CreateOrderResponse(
                 order.getId(),
                 order.getMachineId(),
@@ -35,7 +42,7 @@ public class OrderMapper {
                 order.getProductNameSnapshot(),
                 order.getUnitPrice(),
                 order.getCurrency(),
-                order.getStatus(),
+                status,
                 order.getExpiresAt(),
                 order.getCreatedAt(),
                 order.getUpdatedAt(),

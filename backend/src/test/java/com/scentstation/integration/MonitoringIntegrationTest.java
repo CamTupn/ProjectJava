@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 @Import(MonitoringIntegrationTest.ListenerConfig.class)
-class MonitoringIntegrationTest {
+class MonitoringIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     // Enable the real AFTER_COMMIT listener only in this test context,
     // without enabling either background monitoring job.

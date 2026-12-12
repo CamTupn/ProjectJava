@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS", matches = "true")
 @EnabledIfEnvironmentVariable(named = "MQTT_INTEGRATION_TEST", matches = "true")
-class MonitoringMqttIntegrationTest {
+class MonitoringMqttIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     private static final long MACHINE_ID = 1L;
     private static final String STATUS_TOPIC = "scentstation/1/status";

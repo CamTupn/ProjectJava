@@ -70,6 +70,30 @@ public class PaymentService implements PaymentPort {
         }
     }
 
+    // Called only by the explicitly enabled, machine-scoped demo endpoint.
+    public PaymentView simulateKioskPayment(Long orderId, Long demoMachineId) {
+        if (demoMachineId == null || demoMachineId <= 0) throw new ResourceNotFoundException("Order not found");
+        Order order = findOrder(orderId);
+        if (!java.util.Objects.equals(order.getMachineId(), demoMachineId)) {
+            throw new ResourceNotFoundException("Order not found");
+        }
+        List<Payment> ledger = paymentRepository.findByOrder_IdOrderByCreatedAtDesc(orderId);
+        if (ledger.stream().anyMatch(p -> !"MOCK".equals(p.getProvider()))) {
+            throw new ResourceConflictException("Only mock payments are allowed");
+        }
+        var successful = ledger.stream().filter(p -> p.getStatus() == PaymentStatus.SUCCESS).toList();
+        if (successful.size() == 1) return paymentMapper.toView(successful.get(0));
+        if (!successful.isEmpty()) throw new ResourceConflictException("Payment requires review");
+        validatePaymentCreation(order);
+        if (ledger.stream().anyMatch(p -> p.getStatus() != PaymentStatus.PENDING) || ledger.size() > 1) {
+            throw new ResourceConflictException("Payment requires review");
+        }
+        PaymentView pending = createPayment(orderId);
+        return processCallbackInternal(new PaymentNotice(pending.paymentRef(), orderId,
+                pending.amount(), pending.currency(), PaymentStatus.SUCCESS,
+                "KIOSK-DEMO-" + pending.paymentRef(), LocalDateTime.now(ZoneOffset.UTC), null, false), true);
+    }
+
     public PaymentView processManagementCallback(PaymentNotice notice) {
         validateNotice(notice);
         Order order = findOrder(notice.orderId());
@@ -79,13 +103,17 @@ public class PaymentService implements PaymentPort {
                 throw new ResourceNotFoundException("Payment not found");
             }
         }
-        return processCallback(notice);
+        return processCallbackInternal(notice, true);
     }
 
     @Override
     public PaymentView processCallback(PaymentNotice notice) {
+        return processCallbackInternal(notice, false);
+    }
+
+    private PaymentView processCallbackInternal(PaymentNotice notice, boolean simulation) {
         validateNotice(notice);
-        findOrder(notice.orderId());
+        Order order = findOrder(notice.orderId());
         Payment payment = paymentRepository.findByPaymentRefForUpdate(notice.paymentRef())
             .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
 
@@ -98,12 +126,19 @@ public class PaymentService implements PaymentPort {
         if (!payment.getCurrency().equalsIgnoreCase(notice.currency())) {
             throw new ResourceConflictException("Payment currency does not match the order currency");
         }
+        if (simulation && !"MOCK".equals(payment.getProvider())) {
+            throw new ResourceConflictException("Only mock payments can be simulated");
+        }
         rejectGatewayTransactionReuse(payment, notice.gatewayTransactionId());
 
         if (isTerminal(payment.getStatus())) {
             return paymentMapper.toView(payment);
         }
 
+        // Reject new simulated payments after the deadline; genuine provider notices must still be recorded.
+        if (simulation && notice.status() == PaymentStatus.SUCCESS && isOrderExpired(order)) {
+            throw new ResourceConflictException("Order has expired; create a new order");
+        }
         payment.setStatus(notice.status());
         payment.setGatewayTransactionId(notice.gatewayTransactionId());
         payment.setPaidAt(notice.status() == PaymentStatus.SUCCESS
@@ -188,7 +223,7 @@ public class PaymentService implements PaymentPort {
 
     private boolean isOrderExpired(Order order) {
         return "EXPIRED".equals(order.getStatus())
-                || (order.getExpiresAt() != null && order.getExpiresAt().isBefore(LocalDateTime.now(ZoneOffset.UTC)));
+                || (order.getExpiresAt() != null && !order.getExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC)));
     }
 
     private void validateNotice(PaymentNotice notice) {

@@ -65,6 +65,21 @@ public class RefillService {
         this.auditLogService = auditLogService;
     }
 
+    /** Compatibility endpoint: nonempty slots must use verified lock/refill workflow. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public RefillResponse createLegacyRefill(CreateRefillRequest request) {
+        CurrentUserPrincipal current = requireRole(REFILL_ROLES);
+        validateRequest(request);
+        MachineSlot slot = inventoryLockRepository.lockById(request.getSlotId())
+                .orElseThrow(() -> slotNotFound(request.getSlotId()));
+        InventoryService.ensureTenantAccess(slot, current);
+        if (slot.getCurrentVolumeMl().signum() > 0 || slot.getStatus() == MachineSlotStatus.DISABLED
+                || slot.getStatus() == MachineSlotStatus.ERROR) {
+            throw new ResourceConflictException("Use verified refill workflow");
+        }
+        return createRefill(request);
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public RefillResponse createRefill(CreateRefillRequest request) {
         CurrentUserPrincipal current = requireRole(REFILL_ROLES);

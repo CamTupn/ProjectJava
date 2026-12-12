@@ -59,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.*;
         named = "MQTT_INTEGRATION_TEST",
         matches = "true"
 )
-class DispenseMqttIntegrationTest {
+class DispenseMqttIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

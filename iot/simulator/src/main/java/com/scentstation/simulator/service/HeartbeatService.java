@@ -43,7 +43,7 @@ public class HeartbeatService {
     public synchronized void start(ScheduledExecutorService scheduler) {
         stop();
         int interval = Math.max(1, config.getHeartbeatIntervalSeconds());
-        scheduledTask = scheduler.scheduleAtFixedRate(
+        scheduledTask = scheduler.scheduleWithFixedDelay(
                 this::publishHeartbeatOnce,
                 0,
                 interval,

@@ -14,6 +14,18 @@ import org.springframework.data.domain.Pageable;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+    interface ReconciliationCandidate {
+        Long getTenantId();
+        Long getMachineId();
+        Long getSlotId();
+    }
+
+    @Query("""
+            SELECT o.tenantId AS tenantId, o.machineId AS machineId, o.slotId AS slotId
+            FROM Order o WHERE o.id = :id
+            """)
+    Optional<ReconciliationCandidate> findReconciliationCandidate(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM Order o WHERE o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);

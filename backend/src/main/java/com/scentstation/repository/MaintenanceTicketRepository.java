@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface MaintenanceTicketRepository extends JpaRepository<MaintenanceTicket,Long>, JpaSpecificationExecutor<MaintenanceTicket> {
+    Optional<MaintenanceTicket> findFirstByTenantIdAndMachineIdAndTitleAndStatusNotOrderByIdDesc(Long tenantId, Long machineId, String title, com.scentstation.entity.MaintenanceTicketStatus status);
     Optional<MaintenanceTicket> findByIdAndTenantId(Long id, Long tenantId);
     Optional<MaintenanceTicket> findByIdAndTenantIdAndAssignedToUserId(Long id, Long tenantId, Long assignedToUserId);
 

@@ -1,7 +1,6 @@
 package com.scentstation.controller;
 
 import com.scentstation.config.SecurityConfig;
-import com.scentstation.dto.request.ReportGroupBy;
 import com.scentstation.dto.response.*;
 import com.scentstation.repository.UserRepository;
 import com.scentstation.service.DashboardService;

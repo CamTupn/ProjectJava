@@ -288,8 +288,9 @@ Các trường định danh Machine, Slot và giá trị cảm biến sử dụn
 |---|---|
 | NORMAL | Xịt thành công, cập nhật tồn kho và trả RESULT |
 | DEVICE_ERROR | Mô phỏng lỗi thiết bị hoặc máy bơm |
-| EMPTY_SLOT | Mô phỏng bình chứa hết hoặc không đủ dung dịch |
 | TIMEOUT | Gửi ACK, mô phỏng máy bơm nhưng không gửi RESULT |
+| TIMEOUT_BEFORE_DISPENSE | Không xịt, lưu FAILED và 0 ml tại SQLite, không gửi RESULT lần đầu |
+| TIMEOUT_AFTER_DISPENSE | Xịt và trừ tồn kho, lưu SUCCESS tại SQLite, không gửi RESULT lần đầu |
 | OFFLINE | Ngừng gửi Heartbeat và Telemetry |
 
 ### NORMAL
@@ -307,11 +308,12 @@ Các trường định danh Machine, Slot và giá trị cảm biến sử dụn
 - Gửi kết quả FAILED với mã lỗi DEVICE_ERROR.
 - Không trừ tồn kho.
 
-### EMPTY_SLOT
+### Kiểm thử hết nước hoa (không phải Simulation Scenario)
 
-- Mô phỏng tình trạng bình chứa không đủ dung dịch.
-- Gửi kết quả FAILED với mã lỗi EMPTY_SLOT.
-- Không thực hiện xịt thành công.
+- Tạo khe thử nghiệm riêng trên Backend với tồn kho 0 ml, sau đó tạo khe tương ứng trong Simulator bằng ID khe từ Backend, dung tích 100 ml và lượng còn lại 0 ml.
+- Dùng NORMAL; Kiosk phải chặn mua khe hết hàng.
+- Nếu thiết bị nhận lệnh khi SQLite không đủ lượng yêu cầu hoặc khe có trạng thái EMPTY, trả FAILED với mã EMPTY_SLOT và 0 ml, không trừ tồn kho.
+- Không ghi đè tồn kho của các khe đang phục vụ hoặc xóa dữ liệu SQLite.
 
 ### TIMEOUT
 

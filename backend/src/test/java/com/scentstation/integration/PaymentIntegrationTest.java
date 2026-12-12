@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         named = "RUN_INTEGRATION_TESTS",
         matches = "true"
 )
-class PaymentIntegrationTest {
+class PaymentIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private WebApplicationContext context;

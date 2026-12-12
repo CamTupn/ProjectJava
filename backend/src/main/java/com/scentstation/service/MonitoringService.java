@@ -351,6 +351,8 @@ public class MonitoringService {
         DeviceEvent event = DeviceEvent.builder()
                 .machine(machine)
                 .eventType("RESULT")
+                .payload(result.volumeDispensedMl() == null ? null :
+                        "{\"volumeDispensedMl\":" + result.volumeDispensedMl().toPlainString() + "}")
                 .eventCode(result.errorCode())
                 .severity(severity)
                 .message(

@@ -44,6 +44,10 @@ public class KioskCatalogService {
     }
 
     public List<KioskProductResponse> getAvailableProducts(Long machineId) {
+        return getCatalog(machineId).stream().filter(KioskProductResponse::available).toList();
+    }
+
+    public List<KioskProductResponse> getCatalog(Long machineId) {
 
         Machine machine = machineRepository.findById(machineId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -65,12 +69,14 @@ public class KioskCatalogService {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
         return slots.stream()
-                .filter(slot -> isSlotOrderable(
-                        slot,
-                        machine.getTenantId(),
-                        now
-                ))
-                .map(this::toKioskProductResponse)
+                .filter(slot -> slot.getProduct() != null
+                        && Objects.equals(slot.getProduct().getTenantId(), machine.getTenantId())
+                        && "ACTIVE".equalsIgnoreCase(slot.getProduct().getStatus())
+                        && slot.getProduct().getVolumePerSprayMl() != null
+                        && slot.getProduct().getVolumePerSprayMl().signum() > 0
+                        && slot.getProduct().getPrice() != null
+                        && slot.getProduct().getPrice().signum() >= 0)
+                .map(slot -> toKioskProductResponse(slot, isSlotOrderable(slot, machine.getTenantId(), now)))
                 .toList();
     }
 
@@ -127,7 +133,7 @@ public class KioskCatalogService {
     }
 
     private KioskProductResponse toKioskProductResponse(
-            MachineSlot slot
+            MachineSlot slot, boolean available
     ) {
 
         Product product = slot.getProduct();
@@ -143,7 +149,9 @@ public class KioskCatalogService {
                 product.getPrice(),
                 Order.DEFAULT_CURRENCY,
                 product.getVolumePerSprayMl(),
-                true
+                available,
+                available ? null : (slot.getCurrentVolumeMl() != null
+                        && slot.getCurrentVolumeMl().compareTo(product.getVolumePerSprayMl()) < 0 ? "OUT_OF_STOCK" : "UNAVAILABLE")
         );
     }
 }

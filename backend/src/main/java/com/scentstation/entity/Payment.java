@@ -47,9 +47,9 @@ public class Payment {
     private String payload;
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
-    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }
@@ -75,4 +75,15 @@ public class Payment {
     public void setGatewayTransactionId(String value) { gatewayTransactionId = value; }
     public void setPayload(String value) { payload = value; }
     public void setPaidAt(LocalDateTime value) { paidAt = value; }
+    @jakarta.persistence.PrePersist
+    private void initializeUtcTimestamps() {
+        var now = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        if (createdAt == null) createdAt = now;
+        updatedAt = now;
+    }
+
+    @jakarta.persistence.PreUpdate
+    private void updateUtcTimestamp() {
+        updatedAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
+    }
 }

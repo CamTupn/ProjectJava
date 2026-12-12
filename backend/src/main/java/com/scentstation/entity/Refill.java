@@ -11,7 +11,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
 @Table(name = "refills")
@@ -38,15 +37,20 @@ public class Refill {
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
-    @CreationTimestamp
     @Column(name = "refilled_at", nullable = false, updatable = false)
     private LocalDateTime refilledAt;
 
-    @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     public Refill() {}
+
+    @jakarta.persistence.PrePersist
+    private void initializeUtcTimestamps() {
+        var now = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        if (refilledAt == null) refilledAt = now;
+        if (createdAt == null) createdAt = now;
+    }
 
     public Long getId() { return id; }
 

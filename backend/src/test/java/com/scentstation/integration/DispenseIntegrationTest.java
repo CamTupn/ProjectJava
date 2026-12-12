@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 @ActiveProfiles("integration")
 @EnabledIfEnvironmentVariable(named = "RUN_INTEGRATION_TESTS",matches = "true")
-class DispenseIntegrationTest {
+class DispenseIntegrationTest extends com.scentstation.integration.ContainerDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbc;

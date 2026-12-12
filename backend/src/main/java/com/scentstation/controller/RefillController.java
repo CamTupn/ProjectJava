@@ -38,7 +38,7 @@ public class RefillController {
             @Valid @RequestBody CreateRefillRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(refillService.createRefill(request));
+                .body(refillService.createLegacyRefill(request));
     }
 
     @GetMapping

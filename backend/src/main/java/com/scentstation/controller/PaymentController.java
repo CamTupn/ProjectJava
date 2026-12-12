@@ -18,6 +18,8 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final KioskTokenService kioskTokenService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
 
     public PaymentController(
             PaymentService paymentService,
@@ -40,6 +42,31 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(PaymentResponse.from(
                         paymentService.createPayment(orderId)));
+    }
+
+    private boolean demoEnabled() {
+        return environment.acceptsProfiles(org.springframework.core.env.Profiles.of("demo"))
+                && environment.getProperty("app.kiosk.demo-payment-enabled", Boolean.class, false);
+    }
+
+    @GetMapping("/kiosk/machines/{machineId}/demo-payment")
+    public java.util.Map<String, Boolean> kioskDemoCapability(@PathVariable Long machineId) {
+        return java.util.Map.of("enabled", demoEnabled() && machineId > 0
+                && machineId.equals(environment.getProperty("app.kiosk.demo-machine-id", Long.class, 0L)));
+    }
+
+    @PostMapping("/kiosk/orders/{orderId}/demo-payment")
+    public ResponseEntity<PaymentResponse> simulateKioskPayment(
+            @PathVariable Long orderId,
+            @RequestHeader(value = "X-Order-Token", required = false) String orderToken) {
+        // Never accept a client-supplied machine or amount.
+        verifyKioskToken(orderToken, orderId);
+        if (!demoEnabled()) {
+            throw new ResourceNotFoundException("Demo payment is disabled");
+        }
+        Long machine = environment.getProperty("app.kiosk.demo-machine-id", Long.class, 0L);
+        if (machine <= 0) throw new ResourceNotFoundException("Demo machine is not configured");
+        return ResponseEntity.ok(PaymentResponse.from(paymentService.simulateKioskPayment(orderId, machine)));
     }
 
     @GetMapping("/kiosk/orders/{orderId}/payments")

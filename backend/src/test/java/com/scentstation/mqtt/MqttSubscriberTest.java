@@ -45,4 +45,32 @@ class MqttSubscriberTest {
         verify(client, times(1)).subscribe(
                 any(String[].class), org.mockito.ArgumentMatchers.<int[]>any());
     }
+    @Test
+    void splitModeSubscribesOnlyToStatus() throws Exception {
+        MqttClient client = mock(MqttClient.class);
+        MqttProperties properties = new MqttProperties();
+        properties.setSplitEventConnection(true);
+        MqttMessageRouter router = mock(MqttMessageRouter.class);
+        MqttSubscriber subscriber = new MqttSubscriber(client, new MqttConnectOptions(), properties, router);
+        subscriber.connectComplete(false, "tcp://localhost:1883");
+        verify(client).subscribe("scentstation/+/status", 1);
+        verify(client, never()).subscribe(any(String[].class), any(int[].class));
+        subscriber.messageArrived("scentstation/1/event", new org.eclipse.paho.client.mqttv3.MqttMessage(new byte[]{1}));
+        verifyNoInteractions(router);
+    }
+
+    @Test
+    void dedicatedEventLaneRoutesOnlyNonRetainedEvents() {
+        MqttMessageRouter router = mock(MqttMessageRouter.class);
+        MqttEventSubscriber subscriber = new MqttEventSubscriber(mock(MqttClient.class), new MqttConnectOptions(), router);
+        byte[] payload = {1};
+        var message = new org.eclipse.paho.client.mqttv3.MqttMessage(payload);
+        subscriber.messageArrived("scentstation/1/status", message);
+        message.setRetained(true);
+        subscriber.messageArrived("scentstation/1/event", message);
+        verifyNoInteractions(router);
+        message.setRetained(false);
+        subscriber.messageArrived("scentstation/1/event", message);
+        verify(router).route(eq("scentstation/1/event"), org.mockito.AdditionalMatchers.aryEq(payload));
+    }
 }

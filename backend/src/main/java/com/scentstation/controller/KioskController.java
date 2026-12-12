@@ -41,6 +41,11 @@ public class KioskController {
         );
     }
 
+    @GetMapping("/machines/{machineId}/catalog")
+    public ApiResponse<List<KioskProductResponse>> getCatalog(@PathVariable Long machineId) {
+        return ApiResponse.success("Kiosk catalog retrieved successfully", kioskCatalogService.getCatalog(machineId));
+    }
+
     @PostMapping("/orders")
     public ResponseEntity<ApiResponse<CreateOrderResponse>> createOrder(
             @Valid @RequestBody CreateOrderRequest request) {
