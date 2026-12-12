@@ -1,11 +1,10 @@
+import WorkInbox from '../components/common/WorkInbox'
 import LanguageSwitcher from '../components/common/LanguageSwitcher'
 import { useManagementLanguage } from '../i18n/useManagementLanguage'
 import { navigationText } from '../i18n/navigation'
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import {
-  Bell,
-  Search,
   Menu,
   X,
 } from 'lucide-react'
@@ -113,30 +112,7 @@ export default function TenantAdminLayout() {
 
           <div className="flex shrink-0 items-center gap-3 sm:gap-5">
 
-            {/* Search desktop */}
-            <div className="hidden h-12 w-56 items-center gap-3 rounded-xl bg-[#F0F0FF] px-4 xl:flex">
-              <Search
-                size={19}
-                className="shrink-0 text-[#95877C]"
-              />
-
-              <input
-                type="text"
-                placeholder={navigationText('Tìm kiếm...', language)}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[#95877C]"
-              />
-            </div>
-
-            {/* Notification */}
-            <button
-              type="button"
-              aria-label={navigationText('Thông báo', language)}
-              className="relative text-[#64748B] hover:text-[#4F5FE8]"
-            >
-              <Bell size={22} />
-
-              <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500" />
-            </button>
+            <WorkInbox />
 
             {/* Account menu */}
             <div className="border-l border-[#E2E8F0] pl-3 sm:pl-5">

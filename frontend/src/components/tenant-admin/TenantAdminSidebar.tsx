@@ -73,6 +73,7 @@ const menuItems = [
   { label: 'Lệnh xịt', path: '/tenant-admin/dispenses', icon: Droplets },
   { label: 'Theo dõi máy', path: '/tenant-admin/monitoring', icon: Activity },
   { label: 'Cảnh báo', path: '/tenant-admin/alerts', icon: BellRing },
+  { label: 'Nạp hàng', path: '/tenant-admin/refills', icon: Package },
   { label: 'Bảo trì', path: '/tenant-admin/maintenance', icon: Wrench },
   {
     label: 'Báo cáo & Thống kê',

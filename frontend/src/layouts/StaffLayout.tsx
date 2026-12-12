@@ -1,3 +1,4 @@
+import WorkInbox from '../components/common/WorkInbox'
 import LanguageSwitcher from '../components/common/LanguageSwitcher'
 import { useManagementLanguage } from '../i18n/useManagementLanguage'
 import { navigationText } from '../i18n/navigation'
@@ -54,6 +55,7 @@ const staffConfigs = {
       },
       { label: 'Lệnh xịt', path: '/operations/dispenses', icon: Droplets },
       { label: 'Báo cáo & Thống kê', path: '/operations/reports', icon: ClipboardList },
+      { label: 'Nạp hàng', path: '/operations/refills', icon: Package },
       { label: 'Cảnh báo', path: '/operations/alerts', icon: BellRing },
       { label: 'Bảo trì', path: '/operations/maintenance', icon: Wrench },
     ],
@@ -261,7 +263,7 @@ export default function StaffLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-2"><LanguageSwitcher /><AccountMenu /></div>
+          <div className="flex items-center gap-2"><WorkInbox /><LanguageSwitcher /><AccountMenu /></div>
         </header>
 
         <main className="mx-auto max-w-7xl p-5 sm:p-8">

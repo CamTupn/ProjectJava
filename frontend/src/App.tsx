@@ -15,6 +15,7 @@ import ProfilePage from './pages/auth/ProfilePage'
 
 import StaffLayout from './layouts/StaffLayout'
 import StaffPage from './pages/staff/StaffPage'
+import InventoryWorkspace from './pages/staff/InventoryWorkspace'
 
 import AdminLayout from './layouts/AdminLayout'
 import TenantAdminLayout from './layouts/TenantAdminLayout'
@@ -155,6 +156,7 @@ function App() {
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="maintenance" element={<MaintenancePage />} />
           <Route path="slots" element={<TenantSlotsPage />} />
+          <Route path="refills" element={<InventoryWorkspace mode="refills" />} />
         </Route>
       </Route>
 
@@ -188,6 +190,7 @@ function App() {
           <Route path="machines" element={<MonitoringPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="maintenance" element={<MaintenancePage />} />
+          <Route path="refills" element={<InventoryWorkspace mode="refills" />} />
 
           <Route path="orders" element={<OrdersPage />} />
           <Route path="payments" element={<PaymentsPage />} />
@@ -250,10 +253,7 @@ function App() {
           <Route
             path="dashboard"
             element={
-              <StaffPage
-                role="INVENTORY_STAFF"
-                section="dashboard"
-              />
+              <InventoryWorkspace mode="dashboard" />
             }
           />
 
@@ -261,20 +261,14 @@ function App() {
           <Route
             path="stock"
             element={
-              <StaffPage
-                role="INVENTORY_STAFF"
-                section="stock"
-              />
+              <InventoryWorkspace mode="stock" />
             }
           />
 
           <Route
             path="refills"
             element={
-              <StaffPage
-                role="INVENTORY_STAFF"
-                section="refills"
-              />
+              <InventoryWorkspace mode="refills" />
             }
           />
         </Route>
