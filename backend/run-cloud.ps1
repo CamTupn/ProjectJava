@@ -42,10 +42,18 @@ foreach ($name in $requiredVariables) {
     }
 }
 
-$env:SPRING_PROFILES_ACTIVE = "cloud"
+$env:SPRING_PROFILES_ACTIVE = "cloud,demo"
 
 Write-Host "Starting ScentStation Backend..." -ForegroundColor Cyan
 Write-Host "Active profile: cloud" -ForegroundColor Green
+
+$env:CLOUD_MQTT_ENABLED = "true"
+$env:CLOUD_DISPENSE_SCHEDULER_ENABLED = "true"
+$env:MONITORING_SCHEDULER_ENABLED = "true"
+$env:MQTT_BROKER_URL = "tcp://127.0.0.1:1883"
+
+$env:APP_KIOSK_DEMO_PAYMENT_ENABLED = "true"
+$env:APP_KIOSK_DEMO_MACHINE_ID = "1"
 
 .\mvnw.cmd spring-boot:run
 

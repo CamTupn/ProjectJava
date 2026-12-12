@@ -48,6 +48,9 @@ public class MqttMessageRouter {
 
         Object event;
         long machineId = -1;
+        long startedNanos = System.nanoTime();
+        String messageType = "unknown";
+        long ageMs = 0;
 
         try {
 
@@ -99,15 +102,15 @@ public class MqttMessageRouter {
             Instant timestamp = Instant.parse(
                     text(json, "timestamp"));
 
-            if (Duration.between(timestamp, Instant.now())
-                    .abs()
-                    .compareTo(MAX_CLOCK_SKEW) > 0) {
-
-                throw new IllegalArgumentException(
-                        "Stale timestamp");
-            }
-
             String type = text(json, "type");
+            messageType = type;
+            Duration age = Duration.between(timestamp, Instant.now());
+            if (age.abs().compareTo(MAX_CLOCK_SKEW) > 0) {
+                log.warn("Discarding invalid MQTT message: machineId={}, reason=Stale timestamp, type={}, timestamp={}, ageSeconds={}",
+                        machineId, type, timestamp, age.getSeconds());
+                return;
+            }
+            ageMs = age.toMillis();
 
             event = switch (parts[2] + ":" + type) {
 
@@ -233,11 +236,16 @@ public class MqttMessageRouter {
 
             events.publishEvent(event);
 
-            log.debug(
-                    "MQTT event published: type={}, machineId={}",
-                    eventType,
-                    machineId
-            );
+            long processingMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+            if (event instanceof DeviceAck || event instanceof DeviceResult) {
+                log.info("MQTT command event processed: type={}, machineId={}, ageMs={}, processingMs={}",
+                        messageType, machineId, ageMs, processingMs);
+            } else if (processingMs >= 2000) {
+                log.warn("Slow MQTT status processing: type={}, machineId={}, ageMs={}, processingMs={}",
+                        messageType, machineId, ageMs, processingMs);
+            } else {
+                log.debug("MQTT event published: type={}, machineId={}", eventType, machineId);
+            }
 
         } catch (RuntimeException ex) {
 
@@ -246,7 +254,8 @@ public class MqttMessageRouter {
                             + "type={}, machineId={}, error={}",
                     eventType,
                     machineId,
-                    ex.getClass().getSimpleName()
+                    ex.getClass().getSimpleName(),
+                    ex
             );
         }
     }
