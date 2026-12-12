@@ -30,6 +30,7 @@ export interface MaintenanceLog {
   id: number
   ticketId: number
   performedByUserId: number | null
+  performedByName?: string | null
   action: string
   description: string | null
   createdAt: string

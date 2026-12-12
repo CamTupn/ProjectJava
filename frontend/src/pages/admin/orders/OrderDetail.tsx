@@ -1,4 +1,6 @@
-import WorkflowPanel from '../../../components/workflow/WorkflowPanel'
+import { lazy, Suspense, useState } from 'react'
+const ReconciliationPanel = lazy(() => import('../../../components/reconciliation/ReconciliationPanel'))
+const WorkflowPanel = lazy(() => import('../../../components/workflow/WorkflowPanel'))
 import {
   X,
   Building2,
@@ -25,14 +27,17 @@ import {
 interface OrderDetailProps {
   order: OrderResponse | null
   onClose: () => void
+  onChanged?: () => void
   language?: 'vi' | 'en'
 }
 
 export default function OrderDetail({
   order,
   onClose,
+  onChanged,
   language = 'vi',
 }: OrderDetailProps) {
+  const [tab, setTab] = useState(() => order?.status === "REVIEW" ? "incident" : "overview")
   if (!order) return null
 
   const isVi = language === 'vi'
@@ -49,7 +54,7 @@ export default function OrderDetail({
       icon: Cpu,
       label: isVi ? 'Máy nước hoa' : 'Machine',
       value: order.machineCode ?? `#${order.machineId}`,
-      subValue: `ID: ${order.machineId}`,
+
     },
     {
       icon: MapPin,
@@ -129,24 +134,11 @@ export default function OrderDetail({
           </button>
         </div>
 
-        <div className="space-y-5 overflow-y-auto p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-indigo-50 p-5">
-            <div>
-              <p className="text-sm text-gray-500">
-                {isVi ? 'Mã đơn hàng' : 'Order ID'}
-              </p>
-
-              <p className="mt-1 text-xl font-bold text-indigo-700">
-                #{order.id}
-              </p>
-            </div>
-
-            <OrderStatusBadge
-              status={order.status}
-              language={language}
-            />
-          </div>
-
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-6 py-3"><div><p className="font-semibold">{order.productName}</p><p className="text-sm text-slate-500">{order.machineCode ?? `#${order.machineId}`} · {order.locationName ?? '—'}</p></div><div className="text-right"><p className="font-bold">{formatOrderCurrency(order.unitPrice, order.currency, locale)}</p><OrderStatusBadge status={order.status} language={language}/></div></div>
+        <div className="flex shrink-0 flex-wrap gap-2 border-b border-gray-100 px-5 py-3" aria-label={isVi ? 'Nội dung chi tiết' : 'Detail sections'}><button key="overview" type="button" aria-pressed={tab === "overview"} onClick={() => setTab("overview")} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "overview" ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-indigo-50"}`}>{isVi ? 'Tổng quan' : 'Overview'}</button><button key="workflow" type="button" aria-pressed={tab === "workflow"} onClick={() => setTab("workflow")} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "workflow" ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-indigo-50"}`}>{isVi ? 'Giao dịch' : 'Transactions'}</button><button key="history" type="button" aria-pressed={tab === "history"} onClick={() => setTab("history")} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "history" ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-indigo-50"}`}>{isVi ? 'Lịch sử' : 'History'}</button>{["REVIEW", "FAILED"].includes(order.status) && <button key="incident" type="button" aria-pressed={tab === "incident"} onClick={() => setTab("incident")} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "incident" ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-indigo-50"}`}>{order.status === 'FAILED' ? (isVi ? 'Xử lý thanh toán' : 'Payment handling') : (isVi ? 'Xử lý sự cố' : 'Incident')}</button>}</div>
+        <div className="space-y-4 overflow-y-auto p-5">
+          <Suspense fallback={<p role="status">{isVi ? 'Đang tải...' : 'Loading...'}</p>}>
+          {(tab === 'overview' || (tab === 'incident' && !['REVIEW','FAILED'].includes(order.status))) && <>
           <div className="flex items-start gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
             <Info
               size={19}
@@ -200,7 +192,12 @@ export default function OrderDetail({
               )
             })}
           </div>
-          <WorkflowPanel key={order.id} orderId={order.id} source="orders" language={language}/>
+          </>}
+          {tab === 'incident' && ['REVIEW','FAILED'].includes(order.status) && (
+            <ReconciliationPanel kind="ORDER" id={order.id} language={language} onChanged={onChanged}/>
+          )}
+          {(tab === 'workflow' || tab === 'history') && <WorkflowPanel key={order.id} orderId={order.id} source="orders" language={language} view={tab === 'history' ? 'history' : 'records'}/>}
+          </Suspense>
         </div>
 
         <div className="flex justify-end border-t border-gray-100 p-4">
