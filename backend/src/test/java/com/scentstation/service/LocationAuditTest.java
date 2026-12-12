@@ -4,7 +4,6 @@ import com.scentstation.dto.request.*;
 import com.scentstation.entity.*;
 import com.scentstation.mapper.LocationMapper;
 import com.scentstation.repository.*;
-import java.math.BigDecimal;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import static org.mockito.Mockito.*;

@@ -27,8 +27,6 @@ import OrderDetail from './OrderDetail'
 
 import {
   ORDER_STATUS_CONFIG,
-  ORDER_STATUS_GROUPS,
-  type OrderStatusGroup,
   formatOrderCurrency,
   formatOrderDate,
 } from './orderUtils'
@@ -64,7 +62,7 @@ function OrderList() {
     if (params.has('detail')) { const next = new URLSearchParams(params); next.delete('detail'); setParams(next, {replace:true}) }
   }
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<OrderStatus | OrderStatusGroup | 'ALL'>(() => params.get('status') === 'REVIEW' ? 'REVIEW' : 'ALL')
+  const [status, setStatus] = useState<OrderStatus | 'ALL'>(() => params.get('status') === 'REVIEW' ? 'REVIEW' : 'ALL')
   const [scope, setScope] = useState(emptyScope)
   const [page, setPage] = useState(1)
   const [reload, setReload] = useState(0)
@@ -125,31 +123,16 @@ function OrderList() {
       })
 
     return () => controller.abort()
-  }, [selectedId])
+  }, [selectedId, reload])
 
   const filteredOrders = useMemo(() => {
     const keyword = search.trim().toLowerCase()
-
-    const selectedGroup = ORDER_STATUS_GROUPS.find(
-      (group) => group.id === status,
-    )
 
     return orders
       .filter((order) => {
         if (!matchesScope(order, scope)) return false
 
-        if (status !== 'ALL') {
-          if (selectedGroup) {
-            const statuses: readonly OrderStatus[] =
-              selectedGroup.statuses
-
-            if (!statuses.includes(order.status)) {
-              return false
-            }
-          } else if (order.status !== status) {
-            return false
-          }
-        }
+        if (status !== 'ALL' && order.status !== status) return false
 
         if (!keyword) return true
 
@@ -338,7 +321,6 @@ function OrderList() {
               setStatus(
                 event.target.value as
                 | OrderStatus
-                | OrderStatusGroup
                 | 'ALL',
               )
               setPage(1)
@@ -350,27 +332,9 @@ function OrderList() {
               {isVi ? 'Tất cả trạng thái' : 'All statuses'}
             </option>
 
-            <optgroup
-              label={isVi ? 'Nhóm nghiệp vụ' : 'Status groups'}
-            >
-              {ORDER_STATUS_GROUPS.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group[language]}
-                </option>
-              ))}
-            </optgroup>
-
-            <optgroup
-              label={isVi ? 'Trạng thái chi tiết' : 'Detailed statuses'}
-            >
-              {Object.entries(ORDER_STATUS_CONFIG).map(
-                ([key, config]) => (
-                  <option key={key} value={key}>
-                    {config[language]}
-                  </option>
-                ),
-              )}
-            </optgroup>
+            {Object.entries(ORDER_STATUS_CONFIG).map(([key, config]) => (
+              <option key={key} value={key}>{config[language]}</option>
+            ))}
           </select>
 
 
@@ -562,6 +526,7 @@ function OrderList() {
 
       <OrderDetail
         order={selectedOrder}
+        onChanged={() => setReload(n => n + 1)}
         onClose={closeDetail}
         language={language}
       />
