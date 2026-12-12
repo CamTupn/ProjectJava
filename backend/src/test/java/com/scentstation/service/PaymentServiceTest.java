@@ -95,6 +95,19 @@ class PaymentServiceTest {
     }
 
     @Test
+    void rejectsNewMockCallbackAfterExpiryWithoutRecordingPayment() {
+        order.setExpiresAt(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1));
+        when(currentUserService.getCurrentUser()).thenReturn(new com.scentstation.common.security.CurrentUserPrincipal(1L,"admin",null,null,java.util.Set.of("PLATFORM_SUPER_ADMIN")));
+        Payment payment = payment(PaymentStatus.PENDING);
+        when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
+        assertThrows(ResourceConflictException.class, () -> service.processManagementCallback(new PaymentNotice("PAY-10",10L,
+                new BigDecimal("15000.00"),"VND",PaymentStatus.SUCCESS,"GW-10",null,"mock",false)));
+        assertEquals(PaymentStatus.PENDING,payment.getStatus());
+        verify(paymentRepository, never()).saveAndFlush(any());
+        verify(eventPublisher, never()).publishEvent(any(PaymentNotice.class));
+    }
+
+    @Test
     void processesSuccessCallbackAndPublishesNotice() {
         Payment payment = payment(PaymentStatus.PENDING);
         when(paymentRepository.findByPaymentRefForUpdate("PAY-10")).thenReturn(Optional.of(payment));
